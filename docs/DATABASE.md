@@ -69,7 +69,9 @@ Email links follow the assignment. Emails are stored lower-cased on every model.
 ## Business-rule enforcement map
 | Rule | Where |
 |---|---|
-| Only verified operators create batches; crop must be active | `batch.rules.assertCanCreateBatch` (service, Segment 8) + `requireVerifiedOperator` middleware (Segment 5) |
+| Only verified operators create batches; crop must be active | `requireVerifiedOperator` middleware + `batch.rules.assertCanCreateBatch` in `BatchService.create` |
+| Crop / operator data on a batch come from the DB, never the body | `createBatchBody` is strict (server-derived keys → 400); `BatchService.create` copies them |
+| Crop names unique (case-insensitive) | `CropService.assertNameFree` (friendly 409) + `uniq_crop_name_ci` index |
 | Batch starts with `availableKg = totalKg` | `Batch` `pre("validate")` |
 | Order only from an open batch before its harvest day, not sold out | `order.rules.assertBatchOrderable` |
 | Quantity: whole, ≥ min, ≤ available | `order.rules.assertValidQuantity` + model `wholeNumber` |
@@ -78,7 +80,7 @@ Email links follow the assignment. Emails are stored lower-cased on every model.
 | Crop used by a batch can't be deleted | `Crop` query middleware on `deleteOne`/`deleteMany`/`findOneAndDelete` → 409 `CROP_IN_USE` |
 | Batch with confirmed/dispatched/delivered orders can't be deleted | `Batch` query middleware → 409 `BATCH_HAS_ORDERS` |
 | Operators can't modify others' batches | `batch.rules.assertOwner` + services filter by `operatorEmail` from the token |
-| Edit only while open; `totalKg ≥ sold` | `batch.rules.assertEditable`, `batch.rules.nextAvailableKg` |
+| Edit only while open; `totalKg ≥ sold` | `BatchService.update`: one conditional pipeline update (filter: owner + `open` + `$expr` sold/min checks; `availableKg = total − sold` computed in the DB; client values wrapped in `$literal`). On no match the rules `assertEditable` / `nextAvailableKg` report why |
 | Status machine + order cascade | `batch.rules.BATCH_TRANSITIONS` / `assertTransition` |
 
 > Mongoose 9 note: `{ new: true }` is deprecated (it logs a warning). Use `{ returnDocument: "after" }`, which is equivalent to the spec's Challenge 4 snippet.

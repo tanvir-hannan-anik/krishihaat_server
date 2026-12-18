@@ -3,6 +3,8 @@
 Base URL: `${SERVER_URL}/api`. Every JSON response uses the envelope in [CONVENTIONS.md](CONVENTIONS.md#api-responses).
 Legend: 🌐 public · 🔑 `verifyToken` · 👤 `verifyUser` · 🧑‍🌾 `verifyOperator` · ✅ `requireVerifiedOperator` · 🛡️ `verifyAdmin` · 🔒 owner check (`requireBatchOwner`: missing → 404, not yours → 403)
 
+**Status (Segment 6):** crop CRUD and batch create / list / details / update / delete are live. Bodies are **strict**: an unknown or server-derived field → 400. Manual test collection: [postman/](postman/README.md).
+
 **Status (Segment 5, authorization):** every route below is mounted with its final guards. Rows marked ⏳ answer **501 `NOT_IMPLEMENTED`** after the guards pass; their logic arrives in its feature segment. Guard failures: no/invalid token → 401 `UNAUTHORIZED`, wrong role or not the owner → 403 `FORBIDDEN`, unverified operator → 403 `OPERATOR_NOT_VERIFIED`.
 Rows marked **(spec)** are named in the assignment's middleware table and must keep their exact path and guards.
 
@@ -33,21 +35,21 @@ The client calls these through its own origin (Next rewrite). They are not wrapp
 ## Crops (`modules/crop`)
 | Method | Path | Guard | Notes |
 |---|---|---|---|
-| GET | `/crops` | 🌐 **(spec)** | `?active=true` for the operator dropdown; `?category=` |
-| GET | `/crops/:id` | 🌐 | |
-| POST | `/crops` | 🔑🛡️ **(spec)** ⏳ | Unique name → 409 `DUPLICATE` |
-| PATCH | `/crops/:id` | 🔑🛡️ **(spec)** ⏳ | Also used for activate/deactivate (`{ isActive }`) |
-| DELETE | `/crops/:id` | 🔑🛡️ **(spec)** ⏳ | 409 `CROP_IN_USE` if any batch references it |
+| GET | `/crops` | 🌐 **(spec)** | **Active crops only**, sorted by name; `?category=` |
+| GET | `/crops/:id` | 🌐 | Active crop; inactive or missing → 404 |
+| POST | `/crops` | 🔑🛡️ **(spec)** | Body: `name` (2–80), `category` (one of 6), `image` (http/https URL), `season?`, `description?`, `isActive?` (default true) → **201**. Name unique case-insensitively → 409 `DUPLICATE` |
+| PATCH | `/crops/:id` | 🔑🛡️ **(spec)** | Any subset of the create fields (empty → 400). Activate/deactivate with `{ isActive }`. Renames re-check uniqueness. Batches keep their snapshot `cropName` |
+| DELETE | `/crops/:id` | 🔑🛡️ **(spec)** | 409 `CROP_IN_USE` if any batch references it (deactivate instead); 404 if missing |
 
 ## Batches (`modules/batch`)
 | Method | Path | Guard | Notes |
 |---|---|---|---|
-| GET | `/batches` | 🌐 **(spec)** | Only `status: "open"`. `operatorEmail` is never returned publicly. (Segment 5 serves `page`/`limit` only; search/filter/sort arrive with the listing segment.) Query: `search`, `category`, `district`, `sort` = `price-asc` \| `price-desc` \| `harvest-asc` \| `newest` (default), `available=true` (availableKg > 0, used by Home), `page` (default 1), `limit` (default 9, max 24). → `data: Batch[]`, `meta: { page, limit, total, totalPages }` |
+| GET | `/batches` | 🌐 **(spec)** | Only `status: "open"`. `operatorEmail` is never returned publicly. Query: `search` (title or crop name, case-insensitive, regex-escaped, ≤ 80 chars), `category`, `district`, `sort` = `price-asc` \| `price-desc` \| `harvest-asc` \| `newest` (default), `available=true` (availableKg > 0, used by Home), `page` (default 1), `limit` (default 9, max 24); invalid values → 400. Each batch includes `soldKg`. → `data: Batch[]`, `meta: { page, limit, total, totalPages }` |
 | GET | `/batches/:id` | 🌐 **(spec)** | Any status (details page shows the state). 404 if missing; malformed id → 400. No `operatorEmail` |
 | GET | `/batches/mine` | 🔑🧑‍🌾 (verification not required) | The operator's batches + `soldKg`; `?status=` |
-| POST | `/batches` | 🔑🧑‍🌾✅ **(spec)** ⏳ | Active crop only; harvestDate in the future; `availableKg = totalKg`; operator fields come from the DB user |
-| PATCH | `/batches/:id` | 🔑🧑‍🌾✅🔒 **(spec)** ⏳ | Owner only, `open` only; `totalKg ≥ soldKg`; availableKg is recomputed |
-| DELETE | `/batches/:id` | 🔑🧑‍🌾✅🔒 **(spec)** ⏳ | Owner; 409 `BATCH_HAS_ORDERS` if any confirmed/dispatched/delivered order exists |
+| POST | `/batches` | 🔑🧑‍🌾✅ **(spec)** | Body: `cropId`, `title` (5–120), `description` (10–2000), `image`, `district`, `harvestDate` (`YYYY-MM-DD`, after today in Bangladesh), `totalKg`/`minOrderKg` (whole ≥ 1, min ≤ total), `pricePerKg` (whole ≥ 1), `deliveryCharge` (whole ≥ 0) → **201**. `cropName`/`category` from the crop, `operatorName`/`operatorEmail`/`farmName` from the DB user, `availableKg = totalKg`, `status = open`; sending any of these → 400. Missing crop → 404; inactive → 409 `CROP_INACTIVE` |
+| PATCH | `/batches/:id` | 🔑🧑‍🌾✅🔒 **(spec)** | Any subset of the create fields except `cropId`. Owner only; `open` only (else 409 `BATCH_NOT_EDITABLE`); `totalKg ≥ soldKg` (else 409 `TOTAL_BELOW_SOLD`); `availableKg = totalKg − soldKg` recomputed in the same atomic write |
+| DELETE | `/batches/:id` | 🔑🧑‍🌾✅🔒 **(spec)** | Owner; 409 `BATCH_HAS_ORDERS` if any confirmed/dispatched/delivered order exists (pending/failed orders don't block) |
 | PATCH | `/batches/:id/status` | 🔑🧑‍🌾✅🔒 **(spec)** ⏳ | `{ status: "dispatched" \| "delivered" \| "cancelled" }`; state machine + order cascade |
 | GET | `/batches/:id/orders` | 🔑🧑‍🌾✅🔒 **(spec)** | Owner only; `data: { summary: { totalOrders, kgSold, kgLeft, revenue }, orders: Order[] }` |
 | GET | `/operator/stats` | 🔑🧑‍🌾✅ **(spec)** ⏳ | Aggregation: totalBatches, openBatches, totalKgSold, totalRevenue |
@@ -75,6 +77,7 @@ The client calls these through its own origin (Next rewrite). They are not wrapp
 | GET | `/admin/stats` | 🔑🛡️ **(spec)** ⏳ | totalUsers, totalOperators, pendingOperators, totalBatches, totalRevenue, chart series |
 | GET | `/admin/users` | 🔑🛡️ **(spec)** | `?role=` |
 | PATCH | `/admin/users/:id/verify` | 🔑🛡️ **(spec)** | Strict body `{ isVerified: boolean }` (any other field → 400); non-operator target → 400; unknown id → 404. Never changes `role` |
+| GET | `/admin/crops` | 🔑🛡️ | Every crop incl. inactive + `batchCount` (delete vs deactivate). `?status=active\|inactive`, `?category=` |
 | GET | `/admin/batches` | 🔑🛡️ **(spec)** | `?status=`; includes soldKg |
 | GET | `/admin/payments` | 🔑🛡️ **(spec)** | `?status=`; `meta.totalValidRevenue` |
 

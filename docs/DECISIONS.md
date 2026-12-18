@@ -30,6 +30,10 @@ Format: ID · date · status · decision · why. Newest last. Statuses: Proposed
 | ADR-024 | 2026-12-18 | Accepted | Admins are created only by `npm run admin:promote -- <email>` on an existing account (shell access to the DB) | Sign-up and Google can never yield an admin; no seeded or invented credentials |
 | ADR-025 | 2026-12-18 | Accepted | Not-yet-built endpoints are mounted with final guards and answer 501 `NOT_IMPLEMENTED`; batch ownership is a reusable `requireBatchOwner` guard (404 missing / 403 not yours) | The full authorization contract is enforceable and testable before each feature's logic exists |
 | ADR-026 | 2026-12-18 | Accepted | Public batch responses omit `operatorEmail` | Contact data isn't catalogue data; owners and admins still get it |
+| ADR-027 | 2026-12-18 | Accepted | Public `GET /crops` and `/crops/:id` show active crops only; admins use `GET /admin/crops` (all + `batchCount`) | "Public users can view active crops"; the admin table needs inactive ones and whether delete is possible |
+| ADR-028 | 2026-12-18 | Accepted | Create/update bodies are strict zod objects: server-derived fields (`operatorEmail`, `availableKg`, `status`, `cropName`, …) are rejected with 400, not stripped | A client trying to set them gets a clear error and nothing is ever silently trusted |
+| ADR-029 | 2026-12-18 | Accepted | Batch edits are one conditional aggregation-pipeline update; every client value is wrapped in `$literal` | No race with the settlement `$inc`; `availableKg` stays `totalKg − sold`; "$field" strings can't read other fields |
+| ADR-030 | 2026-12-18 | Accepted | `deliveryCharge` may be 0 (free delivery); every other numeric field is a whole number ≥ 1 | Free delivery is a real case; the model already allowed 0 |
 
 ## Open decisions (need the owner's answer)
 - **D4** Server host: Vercel (recommended) vs Render.
