@@ -96,7 +96,7 @@ See [`.env.example`](.env.example). Every secret (MongoDB, BetterAuth, Google, S
 | `npm run build` | Production build to `dist/` |
 | `npm start` | Run the production build |
 | `npm run typecheck` | Type-check without emitting |
-| `npm run db:check` | Verify the DB connection and create any missing indexes (never drops any) |
+| `npm run db:check` | Verify the DB connection, create any missing indexes and report stale ones (never drops unless you add `-- --drop-stale`) |
 | `npm run seed` | Load demo data and test accounts _(coming soon)_ |
 
 ### Health check

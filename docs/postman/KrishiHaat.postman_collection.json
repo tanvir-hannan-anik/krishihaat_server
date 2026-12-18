@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "KrishiHaat API (Segment 6: crops + batches)",
+    "name": "KrishiHaat API (Segments 6–7: crops, batches, discovery)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "Run against a local server (npm run dev). Fill the *Email / *Password collection variables with accounts YOU registered (admin promoted with `npm run admin:promote -- <email>`, operator verified by the admin). No credentials are stored in this file. Tokens expire after 15 minutes: re-run the '0. Sign in' folder."
   },
@@ -59,6 +59,10 @@
     },
     {
       "key": "futureDate",
+      "value": ""
+    },
+    {
+      "key": "page1Ids",
       "value": ""
     }
   ],
@@ -946,7 +950,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('shape: batches, total, page, limit, totalPages', () => { pm.expect(d).to.include.keys('batches','total','page','limit','totalPages','hasNextPage','hasPrevPage','query'); pm.expect(d.batches).to.be.an('array'); });",
+                  "pm.test('totalPages = ceil(total / limit)', () => pm.expect(d.totalPages).to.eql(Math.ceil(d.total / d.limit)));",
+                  "pm.test('open only, no operatorEmail', () => d.batches.forEach((b) => { pm.expect(b.status).to.eql('open'); pm.expect(b).to.not.have.property('operatorEmail'); }));"
                 ]
               }
             }
@@ -1162,6 +1170,498 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Batch discovery (public, no token)",
+      "item": [
+        {
+          "name": "Spec example: search + category + district + sort + page → 200",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches?search=mango&category=Fruit&district=Rajshahi&sort=price-asc&page=1&limit=9",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "mango"
+                },
+                {
+                  "key": "category",
+                  "value": "Fruit"
+                },
+                {
+                  "key": "district",
+                  "value": "Rajshahi"
+                },
+                {
+                  "key": "sort",
+                  "value": "price-asc"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "9"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('shape: batches, total, page, limit, totalPages', () => { pm.expect(d).to.include.keys('batches','total','page','limit','totalPages','hasNextPage','hasPrevPage','query'); pm.expect(d.batches).to.be.an('array'); });",
+                  "pm.test('totalPages = ceil(total / limit)', () => pm.expect(d.totalPages).to.eql(Math.ceil(d.total / d.limit)));",
+                  "pm.test('open only, no operatorEmail', () => d.batches.forEach((b) => { pm.expect(b.status).to.eql('open'); pm.expect(b).to.not.have.property('operatorEmail'); }));",
+                  "pm.test('sorted by pricePerKg', () => { const v = d.batches.map((b) => b.pricePerKg); pm.expect(v).to.eql([...v].sort((a, b) => a - b)); });",
+                  "pm.test('every result matches all filters', () => d.batches.forEach((b) => { pm.expect(b.category).to.eql('Fruit'); pm.expect(b.district).to.eql('Rajshahi'); pm.expect((b.title + ' ' + b.cropName).toLowerCase()).to.include('mango'); }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sort price-desc → 200",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches?sort=price-desc&limit=24",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "price-desc"
+                },
+                {
+                  "key": "limit",
+                  "value": "24"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('shape: batches, total, page, limit, totalPages', () => { pm.expect(d).to.include.keys('batches','total','page','limit','totalPages','hasNextPage','hasPrevPage','query'); pm.expect(d.batches).to.be.an('array'); });",
+                  "pm.test('totalPages = ceil(total / limit)', () => pm.expect(d.totalPages).to.eql(Math.ceil(d.total / d.limit)));",
+                  "pm.test('open only, no operatorEmail', () => d.batches.forEach((b) => { pm.expect(b.status).to.eql('open'); pm.expect(b).to.not.have.property('operatorEmail'); }));",
+                  "pm.test('sorted by pricePerKg desc', () => { const v = d.batches.map((b) => b.pricePerKg); pm.expect(v).to.eql([...v].sort((a, b) => b - a)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sort harvest-asc → 200",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches?sort=harvest-asc&limit=24",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "harvest-asc"
+                },
+                {
+                  "key": "limit",
+                  "value": "24"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('shape: batches, total, page, limit, totalPages', () => { pm.expect(d).to.include.keys('batches','total','page','limit','totalPages','hasNextPage','hasPrevPage','query'); pm.expect(d.batches).to.be.an('array'); });",
+                  "pm.test('totalPages = ceil(total / limit)', () => pm.expect(d.totalPages).to.eql(Math.ceil(d.total / d.limit)));",
+                  "pm.test('open only, no operatorEmail', () => d.batches.forEach((b) => { pm.expect(b.status).to.eql('open'); pm.expect(b).to.not.have.property('operatorEmail'); }));",
+                  "pm.test('sorted by harvestDate', () => { const v = d.batches.map((b) => Date.parse(b.harvestDate)); pm.expect(v).to.eql([...v].sort((a, b) => a - b)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pagination: page 1 of limit 2 → 200",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches?limit=2&page=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "2"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('shape: batches, total, page, limit, totalPages', () => { pm.expect(d).to.include.keys('batches','total','page','limit','totalPages','hasNextPage','hasPrevPage','query'); pm.expect(d.batches).to.be.an('array'); });",
+                  "pm.test('totalPages = ceil(total / limit)', () => pm.expect(d.totalPages).to.eql(Math.ceil(d.total / d.limit)));",
+                  "pm.test('open only, no operatorEmail', () => d.batches.forEach((b) => { pm.expect(b.status).to.eql('open'); pm.expect(b).to.not.have.property('operatorEmail'); }));",
+                  "pm.test('at most 2 per page', () => pm.expect(d.batches.length).to.be.at.most(2));",
+                  "pm.collectionVariables.set('page1Ids', JSON.stringify(d.batches.map((b) => b._id)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pagination: page 2 of limit 2 → no overlap with page 1",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches?limit=2&page=2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "2"
+                },
+                {
+                  "key": "page",
+                  "value": "2"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('shape: batches, total, page, limit, totalPages', () => { pm.expect(d).to.include.keys('batches','total','page','limit','totalPages','hasNextPage','hasPrevPage','query'); pm.expect(d.batches).to.be.an('array'); });",
+                  "pm.test('totalPages = ceil(total / limit)', () => pm.expect(d.totalPages).to.eql(Math.ceil(d.total / d.limit)));",
+                  "pm.test('open only, no operatorEmail', () => d.batches.forEach((b) => { pm.expect(b.status).to.eql('open'); pm.expect(b).to.not.have.property('operatorEmail'); }));",
+                  "const p1 = JSON.parse(pm.collectionVariables.get('page1Ids') || '[]');",
+                  "pm.test('page 2 shares no batch with page 1', () => d.batches.forEach((b) => pm.expect(p1).to.not.include(b._id)));",
+                  "pm.test('page echoed', () => pm.expect(d.page).to.eql(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid page/limit fall back safely → 200",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches?page=abc&limit=500",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "abc"
+                },
+                {
+                  "key": "limit",
+                  "value": "500"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('shape: batches, total, page, limit, totalPages', () => { pm.expect(d).to.include.keys('batches','total','page','limit','totalPages','hasNextPage','hasPrevPage','query'); pm.expect(d.batches).to.be.an('array'); });",
+                  "pm.test('totalPages = ceil(total / limit)', () => pm.expect(d.totalPages).to.eql(Math.ceil(d.total / d.limit)));",
+                  "pm.test('open only, no operatorEmail', () => d.batches.forEach((b) => { pm.expect(b.status).to.eql('open'); pm.expect(b).to.not.have.property('operatorEmail'); }));",
+                  "pm.test('page → 1, limit clamped to 24', () => { pm.expect(d.page).to.eql(1); pm.expect(d.limit).to.eql(24); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Empty parameters = defaults → 200",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches?search=&category=&district=&sort=&page=&limit=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": ""
+                },
+                {
+                  "key": "category",
+                  "value": ""
+                },
+                {
+                  "key": "district",
+                  "value": ""
+                },
+                {
+                  "key": "sort",
+                  "value": ""
+                },
+                {
+                  "key": "page",
+                  "value": ""
+                },
+                {
+                  "key": "limit",
+                  "value": ""
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('shape: batches, total, page, limit, totalPages', () => { pm.expect(d).to.include.keys('batches','total','page','limit','totalPages','hasNextPage','hasPrevPage','query'); pm.expect(d.batches).to.be.an('array'); });",
+                  "pm.test('totalPages = ceil(total / limit)', () => pm.expect(d.totalPages).to.eql(Math.ceil(d.total / d.limit)));",
+                  "pm.test('open only, no operatorEmail', () => d.batches.forEach((b) => { pm.expect(b.status).to.eql('open'); pm.expect(b).to.not.have.property('operatorEmail'); }));",
+                  "pm.test('defaults applied', () => { pm.expect(d.page).to.eql(1); pm.expect(d.limit).to.eql(9); pm.expect(d.query.sort).to.eql('newest'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "No match → 200 with empty result",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches?search=zzzz-no-such-batch",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "zzzz-no-such-batch"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('shape: batches, total, page, limit, totalPages', () => { pm.expect(d).to.include.keys('batches','total','page','limit','totalPages','hasNextPage','hasPrevPage','query'); pm.expect(d.batches).to.be.an('array'); });",
+                  "pm.test('totalPages = ceil(total / limit)', () => pm.expect(d.totalPages).to.eql(Math.ceil(d.total / d.limit)));",
+                  "pm.test('open only, no operatorEmail', () => d.batches.forEach((b) => { pm.expect(b.status).to.eql('open'); pm.expect(b).to.not.have.property('operatorEmail'); }));",
+                  "pm.test('empty, total 0, helpful message', () => { pm.expect(d.batches).to.eql([]); pm.expect(d.total).to.eql(0); pm.expect(d.totalPages).to.eql(0); pm.expect(pm.response.json().message).to.match(/No harvest batches match/); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown sort field → 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches?sort=operatorEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "operatorEmail"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('lists the allowed sorts', () => pm.expect(pm.response.json().errors[0].message).to.include('newest, price-asc, price-desc, harvest-asc'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown category → 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches?category=Meat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches"
+              ],
+              "query": [
+                {
+                  "key": "category",
+                  "value": "Meat"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400 VALIDATION_ERROR', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().errorCode).to.eql('VALIDATION_ERROR'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "status / operatorEmail params are ignored → open only",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches?status=cancelled&operatorEmail=someone@example.com",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "cancelled"
+                },
+                {
+                  "key": "operatorEmail",
+                  "value": "someone@example.com"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('shape: batches, total, page, limit, totalPages', () => { pm.expect(d).to.include.keys('batches','total','page','limit','totalPages','hasNextPage','hasPrevPage','query'); pm.expect(d.batches).to.be.an('array'); });",
+                  "pm.test('totalPages = ceil(total / limit)', () => pm.expect(d.totalPages).to.eql(Math.ceil(d.total / d.limit)));",
+                  "pm.test('open only, no operatorEmail', () => d.batches.forEach((b) => { pm.expect(b.status).to.eql('open'); pm.expect(b).to.not.have.property('operatorEmail'); }));"
                 ]
               }
             }

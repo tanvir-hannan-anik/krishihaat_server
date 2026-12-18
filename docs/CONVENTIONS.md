@@ -7,6 +7,8 @@
 { "success": true, "message": "Batches retrieved", "data": [ ... ], "meta": { "page": 1, "limit": 9, "total": 31, "totalPages": 4 } }
 ```
 - `meta` is only present for lists that support paging or totals.
+- **Exception:** the public catalogue `GET /batches` returns its paging inside `data` as `{ batches, total, page, limit, totalPages, hasNextPage, hasPrevPage, query }`, the shape the assignment specifies (ADR-031).
+- Public list queries: a bad `page`/`limit` falls back to a safe value; a value outside a whitelist (`sort`, `category`, `district`) is a 400. Clients never pass field names: sort keys map to fixed sort specs on the server.
 - The only helper that builds this envelope is `sendResponse(res, { statusCode, message, data, meta })`.
 
 **Error**

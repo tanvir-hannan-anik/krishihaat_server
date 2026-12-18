@@ -51,7 +51,9 @@ Email links follow the assignment. Emails are stored lower-cased on every model.
 | user | `{role, createdAt}`, `{role, isVerified}` | admin users filter, pending-operator count |
 | crops | `uniq_crop_name_ci` `{name}` unique, collation en/2 | unique names |
 | crops | `{isActive, category}` | active-crop dropdown |
-| batches | `{status, createdAt}`, `{status, pricePerKg}`, `{status, harvestDate}`, `{status, category, district}` | public list: newest/price/harvest sort, filters (Challenges 1 and 3) |
+| batches | `{status, createdAt:-1, _id:-1}`, `{status, pricePerKg, _id}`, `{status, harvestDate, _id}` | public list, no category filter: each sort read straight from the index (desc sorts walk backwards) |
+| batches | `{status, category, createdAt:-1, _id:-1}`, `{status, category, pricePerKg, _id}`, `{status, category, harvestDate, _id}` | public list filtered by category (6 values, ~1/6 of the catalogue each) |
+| batches | `{status, district, category}` | public list filtered by district (64 values, selective) ± category; small top-k sort |
 | batches | `{operatorEmail, createdAt}` | My Batches, operator stats |
 | batches | `{cropId}` | crop-in-use check |
 | orders | `uniq_order_tran_id` `{tranId}` unique | payment callback lookup |
@@ -65,6 +67,22 @@ Email links follow the assignment. Emails are stored lower-cased on every model.
 - Development: `autoIndex` is on.
 - Production: `autoIndex` is off. Run `npm run db:check` once against the production URI after any schema change. It uses `createIndexes()` and **never drops** indexes.
 - Never use `syncIndexes()`: it would drop BetterAuth's email index on `user`.
+- Stale indexes (in the DB but no longer in a schema) are **reported** by `db:check` and dropped only with `npm run db:check -- --drop-stale`; never on `user`.
+
+### Public batch listing: query plans (Segment 7)
+Measured with `explain("executionStats")` on 20,000 seeded batches (10,000 open), page 2 of 9:
+
+| Query | Before (Segment 6 indexes) | After |
+|---|---|---|
+| no filter, any of the 4 sorts | 10,001 keys + docs, blocking in-memory `SORT` | 18 keys, 9 docs, no `SORT` |
+| category + any sort | 3,334 keys + docs, `SORT` | 18 keys, 9 docs, no `SORT` |
+| district (± category) + sort | 110–149 docs, `SORT` | 59–149 docs, small top-k `SORT` (kept on purpose: 64 districts × 4 sorts is too many indexes) |
+| search + sort | 10,001 docs, `SORT` | 18–90 docs, no `SORT` (stops after 18 matches) |
+
+Why it was slow: every sort ends with `_id` (stable paging), and no index contained it, so MongoDB had to sort in memory. Notes:
+- `search` is a case-insensitive substring regex (escaped), so it cannot use an index to *find* rows; it filters while walking the sort index. `countDocuments` for a search still reads every open batch, which is fine at catalogue scale (thousands). A `$text` index was rejected: it matches whole words only ("man" would not find "mango"). Upgrade path: Atlas Search.
+- `countDocuments` is skipped when the page itself proves the total (a short page, or an empty first page): see `BatchService.listPublic`.
+- `availableKg` is not indexed on purpose: the payment settlement's `$inc` then touches no index.
 
 ## Business-rule enforcement map
 | Rule | Where |

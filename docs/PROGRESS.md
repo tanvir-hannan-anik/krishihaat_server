@@ -2,7 +2,7 @@
 
 Update at the end of every segment: what changed, commits made, what is next. The master requirement checklist lives at the workspace root (`../REQUIREMENTS-CHECKLIST.md`) and is not committed.
 
-**Meaningful commits: 25 / 12** (Segments 2–6; Segment 6 committed 2026-12-18)
+**Meaningful commits: 30 / 12** (Segments 2–7; Segment 7 committed 2026-12-18)
 
 | Segment | Date | Scope | Server outcome | Commits |
 |---|---|---|---|---|
@@ -14,6 +14,7 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 | 4 (fix) | 2026-12-18 | Startup bug | Express 5 hands `listen` errors to the callback: with the port in use, the server printed "listening" and hung. Now it prints a clear EADDRINUSE message and exits 1 | – |
 | 5 | 2026-12-18 | Role-based authorization | Every API route mounted with its final guard (crop, batch, operator, order, payment, admin, ai). Role middlewares load the caller by token subject + email match; role/isVerified only from the DB (ADR-022). `verifyVerifiedOperator` chain; `requireBatchOwner` (404/403); buyer reads scoped by token email; admin users/verify (strict body)/batches/payments; public crops + batch reads (no `operatorEmail`); not-yet-built logic → 501 `NOT_IMPLEMENTED` (ADR-025); `npm run admin:promote` (ADR-024). **Verified:** typecheck, build, 82-check authorization suite on the real app + in-memory replica set (21 protected routes × 7 bad-token kinds → 401; 21 routes × 4 roles; unverified operator; live unverify; cross-buyer; cross-operator; profile escalation; deleted account) | 9 |
 | 6 | 2026-12-18 | Crop + core batch APIs | Crop CRUD (strict zod bodies, case-insensitive duplicate check, activate/deactivate, in-use delete guard), public active-only crop reads, `GET /admin/crops` with `batchCount`; batch create (crop + operator data from the DB, future harvest date, whole positive numbers), public list with search/filter/sort/pagination (Challenges 1 + 3), atomic owner/open-only update with `totalKg ≥ sold` and recomputed `availableKg`, delete guarded by paid orders. Postman collection + README. **Verified:** typecheck, build, 110-check endpoint suite, Segment 5 authz suite still 82/82, Postman collection via Newman 27 requests / 28 assertions / 0 failed | 3 |
+| 7 | 2026-12-18 | Batch discovery | `GET /batches` returns `{ batches, total, page, limit, totalPages, hasNextPage, hasPrevPage, query }` (ADR-031). Search (title or crop name) + category + district + 4 whitelisted sorts + paging, all in MongoDB. `page`/`limit` lenient, whitelists 400, empty params = unset, unknown keys dropped (ADR-032). Indexes rebuilt Equality → Sort with the `_id` tiebreak: page reads went from 10,001 keys + in-memory sort to 18 keys (explain, DATABASE.md); count skipped when the page proves the total (ADR-033). `isSoldOut` / `isOrderable` on public batches; `available=true` uses the same rule (ADR-034). `db:check` reports stale indexes, `--drop-stale` drops them (ADR-035). Tests: 56 discovery checks against an in-memory oracle, Segment 6 suite 110/110 and authz 82/82 re-run, Newman 38 requests / 80 assertions / 0 failed | 5 |
 
 ## Suggested commits for Segments 2–3 (on approval)
 1. `docs: add architecture, API contract, PRD and project context`
@@ -47,8 +48,18 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 24. `feat(batch): implement batch create, update, delete and the public catalogue query`
 25. `docs: document crop and batch APIs, ADRs 027-030 and a Postman collection`
 
-## Next (Segment 7)
-- Per the plan: batch status changes (`PATCH /batches/:id/status` + order cascade) and operator stats, or the order/payment flow.
+## Segment 7 commits
+26. `perf(batch): add sort-ordered catalogue indexes that include the _id tiebreak`
+27. `feat(scripts): report stale indexes in db:check with an opt-in --drop-stale`
+28. `feat(batch): parse catalogue queries with lenient paging and whitelisted filters`
+29. `feat(batch): return the paged catalogue shape with sold-out flags and fewer count queries`
+30. `docs: document batch discovery, query plans and ADRs 031-035`
+
+## Owner action after deploying Segment 7
+- Against the production URI: `npm run db:check` (builds the 7 new batch indexes), check that it lists the 4 old ones as stale, then `npm run db:check -- --drop-stale`.
+
+## Next (Segment 8)
+- Per the plan: the order/pre-order flow (`POST /orders`, rule R3 against `isOrderable`), then batch status changes (`PATCH /batches/:id/status` + order cascade) and operator stats.
 - Known dev-only issue: on a brand-new database, the first BetterAuth sign-up can fail with a MongoDB `WriteConflict` ("catalog changes") while Mongoose autoIndex builds the `user` indexes. Production is unaffected (autoIndex off; run `npm run db:check` once before the first sign-up). Fix candidate: `connectDB` awaits model `init()` outside production.
 - Owner: register the Google redirect URI (AUTH-SETUP.md §2) and try Google sign-in in a browser.
 

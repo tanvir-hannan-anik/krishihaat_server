@@ -1,6 +1,6 @@
 # Postman collection
 
-`KrishiHaat.postman_collection.json` exercises the Segment 6 crop and batch endpoints (happy paths plus 401/403/400/409 cases).
+`KrishiHaat.postman_collection.json` exercises the Segment 6 crop and batch endpoints (happy paths plus 401/403/400/409 cases) and, in folder **3**, the Segment 7 public batch discovery: search + filters + sort + paging, page overlap, lenient paging, empty results, whitelisted sorts. Folder 3 needs no token and its checks hold on any data, but it is more useful with a few open batches in the database.
 
 1. Start the server locally (`npm run dev`, port 5000).
 2. Register three accounts on the client (or via `POST /api/auth/sign-up/email`): a buyer, an operator, and one more that becomes the admin.
