@@ -35,6 +35,8 @@ const paymentSchema = new Schema(
     buyerEmail: { type: String, required: true, lowercase: true, trim: true },
     operatorEmail: { type: String, required: true, lowercase: true, trim: true },
     cropName: { type: String, required: true, trim: true },
+    /** Demo data written by `npm run seed` (ADR-046). Real orders and SSLCommerz payments are always false. */
+    isDemo: { type: Boolean, default: false },
   },
   { collection: "payments", timestamps: true },
 );

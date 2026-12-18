@@ -41,6 +41,8 @@ const orderSchema = new Schema(
     status: { type: String, enum: ORDER_STATUS, default: "pending" },
     paymentStatus: { type: String, enum: PAYMENT_STATUS, default: "unpaid" },
     tranId: { type: String, required: true, trim: true },
+    /** Demo data written by `npm run seed` (ADR-046). Real orders and SSLCommerz payments are always false. */
+    isDemo: { type: Boolean, default: false },
   },
   { collection: "orders", timestamps: true },
 );
