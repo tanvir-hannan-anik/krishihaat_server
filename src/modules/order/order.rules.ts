@@ -1,6 +1,6 @@
 import { ApiError } from "../../utils/ApiError.js";
 import { isBeforeHarvestDay } from "../../utils/dates.js";
-import type { BatchStatus } from "../../constants/enums.js";
+import { GATEWAY_AMOUNT_LIMITS, type BatchStatus } from "../../constants/enums.js";
 
 /**
  * Pure order rules. Services call these, and they are covered by docs/DATABASE.md.
@@ -27,7 +27,8 @@ export function assertBatchOrderable(batch: OrderableBatch, now: Date = new Date
   if (!isBeforeHarvestDay(batch.harvestDate, now)) {
     throw ApiError.conflict("BATCH_NOT_ORDERABLE", "Orders for this batch closed on its harvest date.");
   }
-  if (batch.availableKg <= 0) {
+  if (batch.availableKg < batch.minOrderKg) {
+    // Less than one minimum order left = sold out (same rule as the catalogue's isSoldOut, ADR-034).
     throw ApiError.conflict("BATCH_NOT_ORDERABLE", "This batch is sold out.");
   }
 }
@@ -48,5 +49,20 @@ export function assertValidQuantity(batch: OrderableBatch, quantityKg: number): 
     throw new ApiError(409, "INSUFFICIENT_STOCK", `Only ${batch.availableKg} kg left in this batch`, [
       { path: "quantityKg", message: `At most ${batch.availableKg} kg` },
     ]);
+  }
+}
+
+/** SSLCommerz only accepts 10–500,000 BDT per transaction. */
+export function assertPayableAmount(totalAmount: number): void {
+  const { min, max } = GATEWAY_AMOUNT_LIMITS;
+  if (totalAmount < min || totalAmount > max) {
+    throw new ApiError(
+      400,
+      "AMOUNT_OUT_OF_RANGE",
+      totalAmount < min
+        ? `The order total must be at least ৳${min} to pay online. Add more kg.`
+        : `The order total cannot exceed ৳${max.toLocaleString("en-US")} in one payment. Order fewer kg.`,
+      [{ path: "quantityKg", message: `Total ৳${totalAmount} is outside ৳${min}–৳${max}` }],
+    );
   }
 }
