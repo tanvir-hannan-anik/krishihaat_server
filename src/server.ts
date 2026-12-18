@@ -1,7 +1,8 @@
 import type { Server } from "node:http";
 import { app } from "./app.js";
 import { connectDB, disconnectDB } from "./config/db.js";
-import { env } from "./config/env.js";
+import { env, isProduction } from "./config/env.js";
+import { APP_MODELS } from "./modules/registry.js";
 
 /** Long-running entry (local dev, Render). Vercel uses api/index.ts instead. */
 async function main() {
@@ -10,6 +11,15 @@ async function main() {
   } catch (err) {
     console.error(`[db] initial connection failed (${(err as Error).name}). Check MONGODB_URI / network access.`);
     process.exit(1);
+  }
+
+  // Development builds indexes automatically (autoIndex). Finish that BEFORE accepting requests: on a brand-new
+  // database, index builds racing BetterAuth's first insert into "user" caused a WriteConflict on the first sign-up.
+  // Production has autoIndex off and uses `npm run db:check`.
+  if (!isProduction) {
+    await Promise.all(Object.values(APP_MODELS).map((model) => model.init())).catch((err: unknown) => {
+      console.warn(`[db] index build failed (${(err as Error).name}); run npm run db:check`);
+    });
   }
 
   // Express 5 passes listen errors (e.g. EADDRINUSE) to this callback instead of throwing them.
