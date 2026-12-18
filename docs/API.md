@@ -3,7 +3,9 @@
 Base URL: `${SERVER_URL}/api`. Every JSON response uses the envelope in [CONVENTIONS.md](CONVENTIONS.md#api-responses).
 Legend: 🌐 public · 🔑 `verifyToken` · 👤 `verifyUser` · 🧑‍🌾 `verifyOperator` · ✅ `requireVerifiedOperator` · 🛡️ `verifyAdmin` · 🔒 owner check (`requireBatchOwner`: missing → 404, not yours → 403)
 
-**Status (Segment 8):** orders + SSLCommerz payments are live (sandbox; credentials optional, see [PAYMENTS.md](PAYMENTS.md)).
+**Status (Segment 10):** the backend is feature-complete: the Gemini Harvest Assistant (`POST /ai/assistant`) is live; only the optional operator description writer still answers 501. Demo data: `npm run seed` (README "Seed data").
+
+**Segment 9:** batch status lifecycle, buyer lists, operator / admin analytics. **Segment 8:** orders + SSLCommerz payments (sandbox; credentials optional, see [PAYMENTS.md](PAYMENTS.md)).
 
 **Earlier (Segment 7):** crop CRUD and batch create / list / details / update / delete are live; the public catalogue (`GET /batches`) has full server-side search, filters, sorting and pagination (example: `GET /api/batches?search=mango&category=Fruit&district=Rajshahi&sort=price-asc&page=1&limit=9`). Bodies are **strict**: an unknown or server-derived field → 400. Manual test collection: [postman/](postman/README.md).
 
@@ -88,6 +90,7 @@ The client calls these through its own origin (Next rewrite). They are not wrapp
 ## AI (`modules/ai`)
 | Method | Path | Guard | Notes |
 |---|---|---|---|
-| POST | `/ai/chat` | 🔑👤 **(spec: buyer features)** ⏳ | Moyna harvest assistant; prompt includes open batches + active crops. 429 `AI_RATE_LIMITED` |
+| POST | `/ai/assistant` | 🔑👤 **(spec: buyer features)** | Harvest Assistant "Moyna" (Gemini). Strict body `{ message: string (2–500), history?: [{ role: "user" \| "model", text (≤ 1500) }] (≤ 8) }`; anything else → 400. Limits per buyer: 6/min, 50/day → 429 `AI_RATE_LIMITED` (invalid requests do not count). The server sends Gemini a fresh snapshot of active crops and orderable batches (no buyer data; typed e-mails / phones redacted). → `data: { reply, batches: [{ _id, title, cropName, category, district, harvestDate, availableKg, pricePerKg, minOrderKg, deliveryCharge, farmName, image }], model, availableBatches, generatedAt }`: `batches` are the batches the answer recommends, taken from the database (never from the model's text). Gemini quota → 429 `AI_RATE_LIMITED`; Gemini down / no key → 503 `AI_UNAVAILABLE`; unsafe question → 200 polite refusal. See ARCHITECTURE §9a |
+| POST | `/ai/chat` | 🔑👤 | Earlier name of `/ai/assistant`; same handler and guards |
 | POST | `/ai/batch-description` | 🔑🧑‍🌾✅ ⏳ | Operator description writer (optional 2nd AI feature) |
 | GET | `/ai/storage-tips/:batchId` | 🌐 or 🔑 | Optional; decided with D8 |

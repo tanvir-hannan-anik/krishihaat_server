@@ -29,8 +29,9 @@
 | 409 | `CROP_IN_USE` · `BATCH_HAS_ORDERS` · `INVALID_STATUS_TRANSITION` · `BATCH_NOT_EDITABLE` | business-rule conflicts |
 | 409 | `BATCH_NOT_ORDERABLE` · `INSUFFICIENT_STOCK` | ordering rules |
 | 400 | `AMOUNT_OUT_OF_RANGE` | order total outside SSLCommerz's ৳10–৳500,000 |
-| 429 | `RATE_LIMITED` · `AI_RATE_LIMITED` | our limiter / Gemini quota |
-| 502 | `PAYMENT_GATEWAY_ERROR` · `AI_UNAVAILABLE` | upstream failure |
+| 429 | `RATE_LIMITED` · `AI_RATE_LIMITED` | our limiter / Gemini quota on every model |
+| 502 | `PAYMENT_GATEWAY_ERROR` | SSLCommerz failure |
+| 503 | `AI_UNAVAILABLE` · `PAYMENT_NOT_CONFIGURED` · `SERVICE_UNAVAILABLE` | Gemini down or not configured · SSLCommerz credentials missing · database unreachable |
 | 503 | `PAYMENT_NOT_CONFIGURED` | SSLCommerz credentials not set on the server |
 | 501 | `NOT_IMPLEMENTED` | route mounted with its final guards, logic not built yet (`notImplemented()`); not logged as an error |
 | 500 | `INTERNAL_ERROR` | everything else (message is generic in production) |

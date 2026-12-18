@@ -35,7 +35,8 @@ npm run build      # tsup → dist/
 npm start          # node dist/server.js
 npm run typecheck  # tsc --noEmit
 npm run db:check   # connect + create missing indexes (never drops) + report
-npm run seed       # (Segment 18) idempotent demo data + test accounts
+npm run seed       # idempotent demo data + test accounts (needs SEED_* in .env; production: -- --yes)
+npm run admin:promote -- <email>   # make an existing account admin
 ```
 - Relative imports need `.js` suffixes. Use `{ returnDocument: "after" }`, not `{ new: true }`.
 - No local MongoDB is installed here. For throwaway tests, start `mongodb-memory-server` from the scratchpad (never add it to this repo).

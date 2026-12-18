@@ -57,7 +57,7 @@ krishihaat_server/
 │  │  ├─ auth.ts               # betterAuth({...}) instance, the only place BetterAuth is configured
 │  │  ├─ jwks.ts               # jose remote JWKS + verifyAccessToken()
 │  │  ├─ sslcommerz.ts         # SSLCommerz client (init, validate)
-│  │  └─ gemini.ts             # GoogleGenAI client
+│  │  └─ gemini.ts             # Gemini REST client (fetch): model fallback chain, timeouts, typed errors
 │  ├─ middlewares/             (✅ = built in Segment 3)
 │  │  ├─ verifyToken.ts        # 401 on missing/invalid Bearer; sets req.user = { id, email }
 │  │  ├─ verifyRole.ts         # verifyUser / verifyOperator / verifyAdmin / requireVerifiedOperator (DB lookup → 403)
@@ -80,7 +80,7 @@ krishihaat_server/
 │  │  ├─ batch/                # batch.model ✅ · batch.rules ✅ (create/owner/edit/status machine) · .service · .controller · .routes · .validation
 │  │  ├─ order/                # order.model ✅ · order.rules ✅ (orderable, quantity, total) · .service · .controller · .routes · .validation
 │  │  ├─ payment/              # payment.model ✅ · .service (init, validate, settle) · .controller (gateway callbacks) · .routes
-│  │  ├─ ai/                   # ai.service · ai.prompts.ts · .controller · .routes · .validation   (no model)
+│  │  ├─ ai/                   # ai.service (snapshot, prompt, [#n] references) · .rateLimit · .controller · .routes · .validation   (no model)
 │  │  └─ admin/                # admin.service (aggregations, verify) · .controller · .routes       (no model)
 │  ├─ routes/
 │  │  └─ index.ts              # ✅ mounts every module router under /api (behind requireDB)
@@ -98,6 +98,8 @@ krishihaat_server/
 │  │  └─ express.d.ts          # augments Request with user
 │  └─ scripts/
 │     ├─ db-check.ts           # ✅ connect, create missing indexes (never drops), report
+│     ├─ promote-admin.ts      # npm run admin:promote -- <email>
+│     ├─ seed-data.ts          # demo accounts, crops, batches, orders (plain data)
 │     └─ seed.ts               # idempotent seed (§9)
 ├─ docs/                       # PRD, ARCHITECTURE, API, CONVENTIONS, DECISIONS, PROGRESS
 ├─ CLAUDE.md                   # agent working context
@@ -263,19 +265,29 @@ Defined in [CONVENTIONS.md](CONVENTIONS.md#api-responses). Only `errorHandler` f
 - Anything else → 500 `INTERNAL_ERROR`, logged in full on the server. The stack is attached to 5xx responses outside production only.
 
 ## 9. Seeding
-`npm run seed` (idempotent; it upserts by natural keys):
-1. Accounts go through `auth.api.signUpEmail` in-process, so passwords are hashed by BetterAuth itself. Roles and `isVerified` are then set with Mongoose. Accounts: admin, 2 verified operators, 1 unverified operator, 2 buyers.
-2. ≥ 8 crops (one inactive).
-3. ≥ 10 batches covering open, sold-out (availableKg 0), dispatched, delivered and cancelled.
-4. Paid orders with matching `VALID` payments (`tranId` prefix `SEED-`), plus one FAILED and one CANCELLED record.
+`npm run seed` (`src/scripts/seed.ts`, data in `seed-data.ts`). Every record is **created only if it is missing**, so the script can be run any number of times (ADR-046):
+1. **Accounts** go through `auth.api.signUpEmail` in-process, so passwords are hashed by BetterAuth itself; role and `isVerified` are then set with Mongoose. `SEED_ADMIN_EMAIL` (admin), 2 verified operators, 1 unverified operator, 2 buyers (e-mails on `example.com`). An existing account keeps its password (ADR-047).
+2. **10 crops** in all 6 categories (matched by name, case-insensitive), one of them deactivated.
+3. **13 batches** (matched by operator + title): open, sold out (0 kg left; and less than one minimum order left), dispatched, delivered, cancelled. Each batch with its orders and payments is written in **one transaction**, and stock is reduced with the same conditional `$inc` as a real payment, so `availableKg = totalKg − paid kg` always holds.
+4. **Orders and payments:** paid orders with `VALID` records, a cancelled batch whose paid order is `refund_pending` (VALID record kept), one FAILED and one CANCELLED attempt. All are flagged `isDemo: true`, tranIds start with `SEED-`, valIds with `SEED-DEMO-`, `gatewayStatus` is `SEED_DEMO`: they can never be taken for SSLCommerz transactions.
+5. **Images** are the client's own `/photos/*.jpg`, addressed through `CLIENT_URL`.
 
-Credentials come from `SEED_*` env vars and are never hard-coded.
+Passwords come only from `SEED_*` env vars; the script prints e-mails and counts, never passwords. With `NODE_ENV=production` it requires `--yes`. Verified (Segment 10): a second run creates nothing and leaves stock unchanged; every reference and total is consistent.
+
+## 9a. Harvest Assistant (Gemini)
+`POST /api/ai/assistant` (buyers only), `modules/ai` + `lib/gemini.ts` (ADR-048 to ADR-050):
+1. Guards: `verifyToken` → `verifyUser` → strict body validation → per-buyer rate limits (6/min, 50/day).
+2. **Snapshot from MongoDB** for every question: active crops; open, orderable batches (before harvest day, at least one minimum order left) grouped by crop (price range, kg, districts); up to 30 batches, those matching a district / category / crop named in the question first. Each batch gets a short reference `[#n]`.
+3. **Prompt:** a fixed system instruction (scope, rules, ordering process, never claim to order or pay) + the last ≤ 8 chat turns + snapshot and question. Typed e-mails / phone numbers are redacted; nothing about the buyer is sent.
+4. **Gemini** (`gemini-2.5-flash` by default, thinking level low) with fallbacks to `gemini-flash-latest` and `gemini-flash-lite-latest` on overload, timeout or quota, inside a 55 s budget.
+5. **Answer:** the server replaces each `[#n]` with the real batch (returned as `batches[]` cards built from the snapshot) and drops any reference it did not issue, so ids, prices and stock shown to the buyer always come from the database.
+6. Failures: Gemini quota → 429 `AI_RATE_LIMITED`; overload / network / bad answer / missing key → 503 `AI_UNAVAILABLE`; safety block → 200 with a polite refusal. Logs carry the error kind only, never the question or the key.
 
 ## 10. Environments
 | | Development | Production |
 |---|---|---|
-| Server URL | `http://localhost:5000` | Vercel project URL (D4 pending) |
-| Client URL / `BETTER_AUTH_URL` | `http://localhost:3000` | client Vercel URL |
+| Server URL | `http://localhost:5000` | Vercel project URL (D4 pending); must be https and not localhost (checked at startup) |
+| Client URL / `BETTER_AUTH_URL` | `http://localhost:3000` | client Vercel URL; https and not localhost (checked at startup) |
 | Cookies | non-secure | `__Secure-` prefix (BetterAuth automatic with an https baseURL) |
 | SSLCommerz | sandbox | sandbox (assignment) |
 | CORS | `http://localhost:3000` | client production origin(s) only |
