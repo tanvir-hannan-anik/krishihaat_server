@@ -1,8 +1,9 @@
-import mongoose, { type ClientSession } from "mongoose";
+import type mongoose from "mongoose";
 import type { TransactionStatus } from "../../constants/enums.js";
 import { GatewayError, sslcommerz, type GatewayTransaction } from "../../lib/sslcommerz.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { TRAN_ID_PATTERN } from "../../utils/tranId.js";
+import { inTransaction } from "../../utils/transaction.js";
 import { Batch } from "../batch/batch.model.js";
 import { Order } from "../order/order.model.js";
 import { Payment } from "./payment.model.js";
@@ -47,20 +48,6 @@ const field = (v: unknown, max = 300) => (typeof v === "string" ? v.trim().slice
 const toPaisa = (amount: string | undefined) => Math.round(Number.parseFloat(amount ?? "") * 100);
 const isDuplicateKey = (err: unknown) =>
   typeof err === "object" && err !== null && ((err as { code?: number }).code === 11000 || /E11000/.test(String((err as Error).message)));
-
-async function inTransaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
-  const session = await mongoose.startSession();
-  try {
-    let result!: T;
-    // withTransaction retries transient errors (e.g. a write conflict with a racing callback).
-    await session.withTransaction(async () => {
-      result = await work(session);
-    });
-    return result;
-  } finally {
-    await session.endSession();
-  }
-}
 
 /** The buyer-facing outcome of an order as it is stored now. */
 function outcomeOf(order: Pick<OrderSnapshot, "status" | "paymentStatus">): PaymentOutcome {
