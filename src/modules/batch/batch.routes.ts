@@ -6,7 +6,7 @@ import { verifyOperator, verifyVerifiedOperator } from "../../middlewares/verify
 import { verifyToken } from "../../middlewares/verifyToken.js";
 import { BatchController } from "./batch.controller.js";
 import { requireBatchOwner } from "./batch.guards.js";
-import { batchStatusQuery, publicBatchListQuery } from "./batch.validation.js";
+import { batchStatusQuery, createBatchBody, publicBatchListQuery, updateBatchBody } from "./batch.validation.js";
 
 /**
  * /api/batches. Guard order: token (401) → role (403) → verified (403) → id shape (400) → owner (404/403).
@@ -24,9 +24,9 @@ router.get("/mine", verifyToken, verifyOperator, validateRequest({ query: batchS
 router.get("/:id", validateRequest({ params: idParam }), BatchController.getPublic);
 
 // Verified operator
-router.post("/", verifyToken, ...verifyVerifiedOperator, notImplemented("Creating batches"));
-router.patch("/:id", ...ownedBatch, notImplemented("Editing batches"));
-router.delete("/:id", ...ownedBatch, notImplemented("Deleting batches"));
+router.post("/", verifyToken, ...verifyVerifiedOperator, validateRequest({ body: createBatchBody }), BatchController.create);
+router.patch("/:id", ...ownedBatch, validateRequest({ body: updateBatchBody }), BatchController.update);
+router.delete("/:id", ...ownedBatch, BatchController.remove);
 router.patch("/:id/status", ...ownedBatch, notImplemented("Batch status updates"));
 router.get("/:id/orders", ...ownedBatch, BatchController.ordersOfOwnedBatch);
 

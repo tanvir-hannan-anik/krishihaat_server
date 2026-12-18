@@ -2,10 +2,11 @@ import type { RequestHandler } from "express";
 import type { BatchStatus } from "../../constants/enums.js";
 import { sendResponse } from "../../utils/sendResponse.js";
 import { BatchService } from "./batch.service.js";
+import type { PublicBatchListQuery } from "./batch.validation.js";
 
 export const BatchController = {
   listPublic: (async (req, res) => {
-    const { batches, meta } = await BatchService.listPublic(req.query as unknown as { page: number; limit: number });
+    const { batches, meta } = await BatchService.listPublic(req.query as unknown as PublicBatchListQuery);
     sendResponse(res, { message: "Batches retrieved", data: batches, meta });
   }) satisfies RequestHandler,
 
@@ -18,6 +19,21 @@ export const BatchController = {
     const { status } = req.query as { status?: BatchStatus };
     const batches = await BatchService.listByOperator(req.user!.email, status);
     sendResponse(res, { message: "Your batches retrieved", data: batches });
+  }) satisfies RequestHandler,
+
+  create: (async (req, res) => {
+    const batch = await BatchService.create(req.dbUser!, req.body);
+    sendResponse(res, { statusCode: 201, message: "Batch created", data: batch });
+  }) satisfies RequestHandler,
+
+  update: (async (req, res) => {
+    const batch = await BatchService.update(String(req.params.id), req.dbUser!.email, req.body);
+    sendResponse(res, { message: "Batch updated", data: batch });
+  }) satisfies RequestHandler,
+
+  remove: (async (req, res) => {
+    await BatchService.remove(String(req.params.id), req.dbUser!.email);
+    sendResponse(res, { message: "Batch deleted" });
   }) satisfies RequestHandler,
 
   ordersOfOwnedBatch: (async (req, res) => {
