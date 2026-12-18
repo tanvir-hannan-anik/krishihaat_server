@@ -42,7 +42,8 @@ const envSchema = z.object({
     .default("false")
     .transform((v) => v === "true"),
 
-  // Segment 17 (Gemini)
+  // Google Gemini (server only). Optional: without a key POST /api/ai/assistant answers 503 AI_UNAVAILABLE.
+  // GEMINI_MODEL empty → "gemini-2.5-flash", with fallbacks on overload/quota (lib/gemini.ts).
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().optional(),
 });
@@ -50,8 +51,17 @@ const envSchema = z.object({
 const parsed = envSchema
   .superRefine((e, ctx) => {
     // Payment callbacks are built from SERVER_URL; a production server must use its public HTTPS URL.
-    if (e.NODE_ENV === "production" && !/^https:\/\//.test(e.SERVER_URL)) {
+    if (e.NODE_ENV !== "production") return;
+    const local = /^https?:\/\/(localhost|127\.|0\.0\.0\.0|\[::1\])/i;
+    if (!/^https:\/\//.test(e.SERVER_URL) || local.test(e.SERVER_URL)) {
       ctx.addIssue({ code: "custom", path: ["SERVER_URL"], message: "must be the deployed https:// URL of this server in production" });
+    }
+    // CORS, BetterAuth cookies/OAuth and the payment result redirects all use these: never localhost in production.
+    e.CLIENT_URL.forEach((u, i) => {
+      if (!/^https:\/\//.test(u) || local.test(u)) ctx.addIssue({ code: "custom", path: ["CLIENT_URL", i], message: "must be the deployed https:// client origin in production" });
+    });
+    if (!/^https:\/\//.test(e.BETTER_AUTH_URL) || local.test(e.BETTER_AUTH_URL)) {
+      ctx.addIssue({ code: "custom", path: ["BETTER_AUTH_URL"], message: "must be the deployed https:// client origin in production" });
     }
   })
   .safeParse(process.env);
