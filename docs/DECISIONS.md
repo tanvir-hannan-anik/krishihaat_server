@@ -1,0 +1,33 @@
+# Architecture Decision Log (server)
+
+Format: ID · date · status · decision · why. Newest last. Statuses: Proposed / Accepted / Superseded.
+
+| ID | Date | Status | Decision | Why |
+|---|---|---|---|---|
+| ADR-001 | 2026-12-18 | Proposed | Two independent apps (Express API + Next client), one MongoDB database, no microservices | Matches the assignment; keeps the deploy simple |
+| ADR-002 | 2026-12-18 | Proposed | Server is ESM TypeScript, Express 5, Mongoose 9 | BetterAuth is ESM-only; Express 5 forwards async errors |
+| ADR-003 | 2026-12-18 | Proposed | BetterAuth runs in the Express server (`modules/auth`); all auth secrets stay server-side | User's stack choice; one owner for identity data |
+| ADR-004 | 2026-12-18 | Proposed | The client reaches `/api/auth/*` through a Next.js rewrite; `BETTER_AUTH_URL` = client origin | First-party cookies, so reloads keep the session, Safari works, and `proxy.ts` can see the cookie (BetterAuth cookie docs recommend this) |
+| ADR-005 | 2026-12-18 | Proposed | The API is authorised by a BetterAuth `jwt()` plugin token (EdDSA, 15 min) verified with jose remote JWKS; roles are re-read from the DB | Challenge 2; BetterAuth doesn't issue an API JWT without the plugin |
+| ADR-006 | 2026-12-18 | Proposed | `role` is input-enabled and sanitised in `user.create.before`, then stripped in `user.update.before`; `isVerified` is `input:false` | Lets users choose user/operator at sign-up without escalation |
+| ADR-007 | 2026-12-18 | Proposed | Mongoose and the BetterAuth adapter share one MongoClient (`mongoose.connection.getClient()`) | One pool; transactions; versions compatible (driver 7.9, adapter `^6‖^7`) |
+| ADR-008 | 2026-12-18 | Proposed | Payment settlement: validate → insert VALID payment (partial unique index on tranId) → atomic conditional `$inc` → update order, all in one transaction | Idempotent callbacks + Challenge 4 no-oversell |
+| ADR-009 | 2026-12-18 | Proposed | Response envelope `{ success, message, data, meta? }`; errors `{ success:false, message, errorCode, errors? }` | One shape for the client's error normaliser |
+| ADR-010 | 2026-12-18 | Proposed | Seed users are created through `auth.api.signUpEmail` in-process | Real BetterAuth hashes; no copied hashing code |
+| ADR-011 | 2026-12-18 | Accepted | Relative imports use explicit `.js` suffixes; TypeScript pinned to 5.9 | Works under bundlers and plain Node ESM alike; npm `latest` is TS 7 (native), which is too new for the ecosystem |
+| ADR-012 | 2026-12-18 | Accepted | Integrity rules that must never be bypassed live in the model: availableKg = totalKg on create, server `totalAmount`, crop-in-use and batch-has-orders delete guards. Context-dependent rules live in pure `*.rules.ts` helpers | Defence in depth; the rules are unit-testable without HTTP |
+| ADR-013 | 2026-12-18 | Accepted | All kg quantities and BDT amounts are whole numbers | Exact SSLCommerz amount matching; the spec requires whole kg anyway |
+| ADR-014 | 2026-12-18 | Accepted | `harvestDate` = calendar day at UTC midnight; "today" = Asia/Dhaka; orderable while today < harvest day | The spec says "orders close on this date"; timezone-safe |
+| ADR-015 | 2026-12-18 | Accepted | `autoIndex` only outside production; `npm run db:check` (createIndexes, never drop) for production; never `syncIndexes` | Avoids index builds on cold starts and protects BetterAuth's email index |
+| ADR-016 | 2026-12-18 | Accepted | Use `{ returnDocument: "after" }` instead of `{ new: true }` | `new` is deprecated in Mongoose 9 (warning observed) |
+| ADR-017 | 2026-12-18 | Accepted | The User Mongoose model maps BetterAuth's `user` collection and does not declare the email index; `USER_ADDITIONAL_FIELDS` is shared with the BetterAuth config | One users collection, no conflicting indexes |
+| ADR-018 | 2026-12-18 | Accepted | API tokens are verified in-process with the jwt plugin's `auth.api.verifyJWT` instead of jose + remote JWKS | Same keys and iss/aud checks, no HTTP self-fetch, no cold-start penalty on serverless |
+| ADR-019 | 2026-12-18 | Accepted | Protected user fields are overwritten (create) or rejected with 403 (update-user), never "stripped" | BetterAuth merges hook output into the original data, so deletes are silently ignored (verified by a failing test) |
+| ADR-020 | 2026-12-18 | Accepted | `BETTER_AUTH_URL` = the client's public origin; Google redirect URI = `<client>/api/auth/callback/google` | The browser reaches auth only through the client rewrite; callback, cookie and JWT iss/aud must match that origin |
+| ADR-021 | 2026-12-18 | Accepted | Sessions: 7-day expiry, refreshed daily; JWT: 15 min, memory-only on the client | Long-lived login that survives reloads; short-lived Bearer token limits damage if leaked |
+
+## Open decisions (need the owner's answer)
+- **D4** Server host: Vercel (recommended) vs Render.
+- **D5** Image upload: client → ImgBB with a public key vs a server proxy.
+- **A1** Retry payment on the same order with a new tranId (recommended) vs. a new order each time.
+- **D8** Which optional features (2–5).
