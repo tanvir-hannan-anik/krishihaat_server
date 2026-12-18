@@ -18,6 +18,15 @@ declare global {
         address?: string;
         farmName?: string;
       };
+      /** Set by requireBatchOwner: the batch from :id, already proven to belong to the caller. */
+      ownedBatch?: {
+        _id: unknown;
+        operatorEmail: string;
+        status: string;
+        totalKg: number;
+        availableKg?: number | null;
+        title: string;
+      };
     }
   }
 }
