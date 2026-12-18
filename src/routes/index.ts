@@ -1,11 +1,17 @@
 import { Router } from "express";
 import { requireDB } from "../middlewares/requireDB.js";
+import { AdminRoutes } from "../modules/admin/admin.routes.js";
+import { AiRoutes } from "../modules/ai/ai.routes.js";
+import { BatchRoutes } from "../modules/batch/batch.routes.js";
+import { OperatorRoutes } from "../modules/batch/operator.routes.js";
+import { CropRoutes } from "../modules/crop/crop.routes.js";
+import { OrderRoutes } from "../modules/order/order.routes.js";
+import { PaymentRoutes } from "../modules/payment/payment.routes.js";
 import { UserRoutes } from "../modules/user/user.routes.js";
 
 /**
  * Mounts every feature module under /api. (/api/auth/* is handled by BetterAuth in app.ts.)
- * Added segment by segment:
- *   /crops (crop) · /batches, /operator (batch) · /orders (order) · /payments (payment) · /admin (admin) · /ai (ai)
+ * The guard of every route is listed in docs/API.md; each module's routes file applies it.
  */
 const router = Router();
 
@@ -13,5 +19,12 @@ const router = Router();
 router.use(requireDB);
 
 router.use("/users", UserRoutes);
+router.use("/crops", CropRoutes);
+router.use("/batches", BatchRoutes);
+router.use("/operator", OperatorRoutes);
+router.use("/orders", OrderRoutes);
+router.use("/payments", PaymentRoutes);
+router.use("/admin", AdminRoutes);
+router.use("/ai", AiRoutes);
 
 export default router;
