@@ -38,11 +38,18 @@ const batchSchema = new Schema(
   { collection: "batches", timestamps: true },
 );
 
-// Public listing (Challenges 1 and 3): open batches by newest / price / harvest date, filtered by category or district.
-batchSchema.index({ status: 1, createdAt: -1 });
-batchSchema.index({ status: 1, pricePerKg: 1 });
-batchSchema.index({ status: 1, harvestDate: 1 });
-batchSchema.index({ status: 1, category: 1, district: 1 });
+// Public listing (Challenges 1 and 3). Equality → Sort order, measured with explain() (docs/DATABASE.md §4):
+// each sort key ends with _id because the service sorts on { key, _id } for stable paging; without it every
+// page was a blocking in-memory SORT over all open batches. Descending sorts walk these indexes backwards.
+batchSchema.index({ status: 1, createdAt: -1, _id: -1 });
+batchSchema.index({ status: 1, pricePerKg: 1, _id: 1 });
+batchSchema.index({ status: 1, harvestDate: 1, _id: 1 });
+// category has only 6 values (each ~1/6 of the catalogue), so it gets its own sort-ordered indexes.
+batchSchema.index({ status: 1, category: 1, createdAt: -1, _id: -1 });
+batchSchema.index({ status: 1, category: 1, pricePerKg: 1, _id: 1 });
+batchSchema.index({ status: 1, category: 1, harvestDate: 1, _id: 1 });
+// district is selective (64 values): an equality scan plus a small top-k sort is enough.
+batchSchema.index({ status: 1, district: 1, category: 1 });
 // Operator dashboard, crop-in-use check.
 batchSchema.index({ operatorEmail: 1, createdAt: -1 });
 batchSchema.index({ cropId: 1 });
