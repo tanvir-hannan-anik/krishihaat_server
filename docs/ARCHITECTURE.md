@@ -219,6 +219,7 @@ It runs in a transaction:
    - cancelled: confirmed → `cancelled` + `refund_pending`; pending → `cancelled` (stays unpaid)
 
 ### 7.2 Pre-order and payment
+Implemented in Segment 8. **[PAYMENTS.md](PAYMENTS.md) is the authoritative description** (setup, trust model, states, recovery); the sketch below is the original plan.
 ```
 POST /api/orders ──▶ validate rules (open, harvestDate ≥ today, integer qty, min ≤ qty ≤ availableKg)
                  ──▶ totalAmount = qty*pricePerKg + deliveryCharge   (server)

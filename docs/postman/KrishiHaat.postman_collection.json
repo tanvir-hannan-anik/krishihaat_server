@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "KrishiHaat API (Segments 6–7: crops, batches, discovery)",
+    "name": "KrishiHaat API (Segments 6–8: crops, batches, discovery, orders & payments)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "Run against a local server (npm run dev). Fill the *Email / *Password collection variables with accounts YOU registered (admin promoted with `npm run admin:promote -- <email>`, operator verified by the admin). No credentials are stored in this file. Tokens expire after 15 minutes: re-run the '0. Sign in' folder."
   },
@@ -63,6 +63,18 @@
     },
     {
       "key": "page1Ids",
+      "value": ""
+    },
+    {
+      "key": "orderBatchId",
+      "value": ""
+    },
+    {
+      "key": "tranId",
+      "value": ""
+    },
+    {
+      "key": "orderCropId",
       "value": ""
     }
   ],
@@ -1662,6 +1674,471 @@
                   "pm.test('shape: batches, total, page, limit, totalPages', () => { pm.expect(d).to.include.keys('batches','total','page','limit','totalPages','hasNextPage','hasPrevPage','query'); pm.expect(d.batches).to.be.an('array'); });",
                   "pm.test('totalPages = ceil(total / limit)', () => pm.expect(d.totalPages).to.eql(Math.ceil(d.total / d.limit)));",
                   "pm.test('open only, no operatorEmail', () => d.batches.forEach((b) => { pm.expect(b.status).to.eql('open'); pm.expect(b).to.not.have.property('operatorEmail'); }));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Orders & payments",
+      "item": [
+        {
+          "name": "Setup: admin creates a crop for the order batch → 201",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/crops",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "crops"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Order Crop {{$timestamp}}\",\n  \"category\": \"Fruit\",\n  \"image\": \"https://images.example.com/crop.jpg\",\n  \"season\": \"May–July\",\n  \"description\": \"Crop used by the order requests\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('orderCropId', pm.response.json().data._id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Setup: operator creates a batch to order from → 201",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{operatorToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cropId\": \"{{orderCropId}}\",\n  \"title\": \"Postman order batch\",\n  \"description\": \"Batch used by the order requests\",\n  \"image\": \"https://images.example.com/batch.jpg\",\n  \"district\": \"Rajshahi\",\n  \"harvestDate\": \"{{futureDate}}\",\n  \"totalKg\": 500,\n  \"pricePerKg\": 120,\n  \"minOrderKg\": 5,\n  \"deliveryCharge\": 100\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('orderBatchId', pm.response.json().data._id);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = new Date(); d.setUTCDate(d.getUTCDate() + 30);",
+                  "pm.collectionVariables.set('futureDate', d.toISOString().slice(0, 10));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Buyer places order → 201 (or 503 until SSLCommerz is configured)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"batchId\": \"{{orderBatchId}}\",\n  \"quantityKg\": 10,\n  \"deliveryAddress\": \"House 12, Road 5, Boalia\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('201 with gatewayUrl, or 503 PAYMENT_NOT_CONFIGURED', () => { pm.expect([201, 503]).to.include(pm.response.code); if (pm.response.code === 503) pm.expect(j.errorCode).to.eql('PAYMENT_NOT_CONFIGURED'); });",
+                  "if (pm.response.code === 201) {",
+                  "  pm.test('server-computed total = 10 × 120 + 100', () => pm.expect(j.data.totalAmount).to.eql(1300));",
+                  "  pm.test('pending / unpaid', () => { pm.expect(j.data.order.status).to.eql('pending'); pm.expect(j.data.order.paymentStatus).to.eql('unpaid'); });",
+                  "  pm.test('gatewayUrl is SSLCommerz', () => pm.expect(j.data.gatewayUrl).to.match(/^https:\\/\\/(sandbox|securepay)\\.sslcommerz\\.com\\//));",
+                  "  pm.collectionVariables.set('tranId', j.data.tranId);",
+                  "  console.log('Open this URL to pay with a sandbox test card:', j.data.gatewayUrl);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Client-sent price / total → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"batchId\": \"{{orderBatchId}}\",\n  \"quantityKg\": 10,\n  \"deliveryAddress\": \"House 12, Road 5\",\n  \"pricePerKg\": 1,\n  \"totalAmount\": 10\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400 VALIDATION_ERROR', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().errorCode).to.eql('VALIDATION_ERROR'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Operator places order → 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{operatorToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"batchId\": \"{{orderBatchId}}\",\n  \"quantityKg\": 10,\n  \"deliveryAddress\": \"House 12, Road 5\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Forged success callback (unknown tran_id) → 303 to /payment/fail",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/sslcommerz/success",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "sslcommerz",
+                "success"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "tran_id",
+                  "value": "KHNOTAREALTRANSACTION"
+                },
+                {
+                  "key": "val_id",
+                  "value": "FORGED"
+                },
+                {
+                  "key": "status",
+                  "value": "VALID"
+                },
+                {
+                  "key": "amount",
+                  "value": "1300.00"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('303 redirect', () => pm.response.to.have.status(303));",
+                  "pm.test('to the client fail page', () => pm.expect(pm.response.headers.get('Location')).to.include('/payment/fail'));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "Buyer payment history → 200, own records only",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/my",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "my"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('array', () => pm.expect(pm.response.json().data).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin payments → 200 with totalValidRevenue",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "payments"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('meta.totalValidRevenue is a number', () => pm.expect(pm.response.json().meta.totalValidRevenue).to.be.a('number'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Buyer opens /admin/payments → 403",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "payments"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cleanup: owner deletes the order batch (no paid orders) → 200",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{operatorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/batches/{{orderBatchId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "batches",
+                "{{orderBatchId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200, or 409 if you paid an order in the sandbox', () => pm.expect([200, 409]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cleanup: admin deactivates the order crop → 200",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/crops/{{orderCropId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "crops",
+                "{{orderCropId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isActive\": false\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }

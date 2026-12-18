@@ -2,7 +2,7 @@
 
 Update at the end of every segment: what changed, commits made, what is next. The master requirement checklist lives at the workspace root (`../REQUIREMENTS-CHECKLIST.md`) and is not committed.
 
-**Meaningful commits: 30 / 12** (Segments 2–7; Segment 7 committed 2026-12-18)
+**Meaningful commits: 35 / 12** (Segments 2–8; Segment 8 committed 2026-12-18)
 
 | Segment | Date | Scope | Server outcome | Commits |
 |---|---|---|---|---|
@@ -15,6 +15,7 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 | 5 | 2026-12-18 | Role-based authorization | Every API route mounted with its final guard (crop, batch, operator, order, payment, admin, ai). Role middlewares load the caller by token subject + email match; role/isVerified only from the DB (ADR-022). `verifyVerifiedOperator` chain; `requireBatchOwner` (404/403); buyer reads scoped by token email; admin users/verify (strict body)/batches/payments; public crops + batch reads (no `operatorEmail`); not-yet-built logic → 501 `NOT_IMPLEMENTED` (ADR-025); `npm run admin:promote` (ADR-024). **Verified:** typecheck, build, 82-check authorization suite on the real app + in-memory replica set (21 protected routes × 7 bad-token kinds → 401; 21 routes × 4 roles; unverified operator; live unverify; cross-buyer; cross-operator; profile escalation; deleted account) | 9 |
 | 6 | 2026-12-18 | Crop + core batch APIs | Crop CRUD (strict zod bodies, case-insensitive duplicate check, activate/deactivate, in-use delete guard), public active-only crop reads, `GET /admin/crops` with `batchCount`; batch create (crop + operator data from the DB, future harvest date, whole positive numbers), public list with search/filter/sort/pagination (Challenges 1 + 3), atomic owner/open-only update with `totalKg ≥ sold` and recomputed `availableKg`, delete guarded by paid orders. Postman collection + README. **Verified:** typecheck, build, 110-check endpoint suite, Segment 5 authz suite still 82/82, Postman collection via Newman 27 requests / 28 assertions / 0 failed | 3 |
 | 7 | 2026-12-18 | Batch discovery | `GET /batches` returns `{ batches, total, page, limit, totalPages, hasNextPage, hasPrevPage, query }` (ADR-031). Search (title or crop name) + category + district + 4 whitelisted sorts + paging, all in MongoDB. `page`/`limit` lenient, whitelists 400, empty params = unset, unknown keys dropped (ADR-032). Indexes rebuilt Equality → Sort with the `_id` tiebreak: page reads went from 10,001 keys + in-memory sort to 18 keys (explain, DATABASE.md); count skipped when the page proves the total (ADR-033). `isSoldOut` / `isOrderable` on public batches; `available=true` uses the same rule (ADR-034). `db:check` reports stale indexes, `--drop-stale` drops them (ADR-035). Tests: 56 discovery checks against an in-memory oracle, Segment 6 suite 110/110 and authz 82/82 re-run, Newman 38 requests / 80 assertions / 0 failed | 5 |
+| 8 | 2026-12-18 | Orders + SSLCommerz | `POST /orders` (strict body, server pricing + buyer identity, ৳10–৳500k, pending/unpaid, unguessable tranId, session init; 503 without credentials). Own SSLCommerz client (init, Validation API, query by tran_id; timeouts). Success/fail/cancel/IPN callbacks: Validation API decides; one transaction = VALID payment + atomic `$inc` (Challenge 4) + order change; sold out → cancelled/refund_pending with the VALID payment kept; idempotent (partial unique index + unpaid/pending conditions); network failure changes nothing; `verify-payment` recovery. Payment records keep bank tran id, card, gateway status, reason. Production requires https `SERVER_URL`. ADR-036–041, docs/PAYMENTS.md. Tests: 81 checks × 3 runs against a fake gateway at the fetch boundary (incl. 30-buyer race, 20-callback storm), Segment 5–7 suites re-run (82/110/56), Newman 49 requests / 94 assertions / 0 failed | 5 |
 
 ## Suggested commits for Segments 2–3 (on approval)
 1. `docs: add architecture, API contract, PRD and project context`
@@ -55,11 +56,22 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 29. `feat(batch): return the paged catalogue shape with sold-out flags and fewer count queries`
 30. `docs: document batch discovery, query plans and ADRs 031-035`
 
+## Segment 8 commits
+31. `feat(payment): add an SSLCommerz v4 client with timeouts and typed gateway errors`
+32. `fix(batch): align the isSoldOut virtual with the one-minimum-order rule`
+33. `feat(payment): settle validated payments atomically with idempotent callbacks`
+34. `feat(order): place pre-orders with server pricing and an SSLCommerz session`
+35. `docs: document the payment flow, trust model, sandbox setup and ADRs 036-041`
+
+## Owner action: SSLCommerz sandbox (pending, site unreachable on 2026-12-18)
+- Follow docs/PAYMENTS.md §1: register a sandbox store, put `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` in `.env`, restart, pay once with a test card (§1 "Testing a sandbox transaction").
+
 ## Owner action after deploying Segment 7
 - Against the production URI: `npm run db:check` (builds the 7 new batch indexes), check that it lists the 4 old ones as stale, then `npm run db:check -- --drop-stale`.
 
-## Next (Segment 8)
-- Per the plan: the order/pre-order flow (`POST /orders`, rule R3 against `isOrderable`), then batch status changes (`PATCH /batches/:id/status` + order cascade) and operator stats.
+## Next (Segment 9)
+- Per the plan: batch status changes (`PATCH /batches/:id/status` + order cascade, B10–B13) and operator/buyer/admin stats.
+- Open decision A1 (retry payment on a failed order with a new tranId) is still open; today a failed order stays failed and the buyer places a new order.
 - Known dev-only issue: on a brand-new database, the first BetterAuth sign-up can fail with a MongoDB `WriteConflict` ("catalog changes") while Mongoose autoIndex builds the `user` indexes. Production is unaffected (autoIndex off; run `npm run db:check` once before the first sign-up). Fix candidate: `connectDB` awaits model `init()` outside production.
 - Owner: register the Google redirect URI (AUTH-SETUP.md §2) and try Google sign-in in a browser.
 

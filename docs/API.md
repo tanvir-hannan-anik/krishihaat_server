@@ -3,7 +3,9 @@
 Base URL: `${SERVER_URL}/api`. Every JSON response uses the envelope in [CONVENTIONS.md](CONVENTIONS.md#api-responses).
 Legend: 🌐 public · 🔑 `verifyToken` · 👤 `verifyUser` · 🧑‍🌾 `verifyOperator` · ✅ `requireVerifiedOperator` · 🛡️ `verifyAdmin` · 🔒 owner check (`requireBatchOwner`: missing → 404, not yours → 403)
 
-**Status (Segment 7):** crop CRUD and batch create / list / details / update / delete are live; the public catalogue (`GET /batches`) has full server-side search, filters, sorting and pagination (example: `GET /api/batches?search=mango&category=Fruit&district=Rajshahi&sort=price-asc&page=1&limit=9`). Bodies are **strict**: an unknown or server-derived field → 400. Manual test collection: [postman/](postman/README.md).
+**Status (Segment 8):** orders + SSLCommerz payments are live (sandbox; credentials optional, see [PAYMENTS.md](PAYMENTS.md)).
+
+**Earlier (Segment 7):** crop CRUD and batch create / list / details / update / delete are live; the public catalogue (`GET /batches`) has full server-side search, filters, sorting and pagination (example: `GET /api/batches?search=mango&category=Fruit&district=Rajshahi&sort=price-asc&page=1&limit=9`). Bodies are **strict**: an unknown or server-derived field → 400. Manual test collection: [postman/](postman/README.md).
 
 **Status (Segment 5, authorization):** every route below is mounted with its final guards. Rows marked ⏳ answer **501 `NOT_IMPLEMENTED`** after the guards pass; their logic arrives in its feature segment. Guard failures: no/invalid token → 401 `UNAUTHORIZED`, wrong role or not the owner → 403 `FORBIDDEN`, unverified operator → 403 `OPERATOR_NOT_VERIFIED`.
 Rows marked **(spec)** are named in the assignment's middleware table and must keep their exact path and guards.
@@ -57,19 +59,21 @@ The client calls these through its own origin (Next rewrite). They are not wrapp
 ## Orders (`modules/order`)
 | Method | Path | Guard | Notes |
 |---|---|---|---|
-| POST | `/orders` | 🔑👤 **(spec)** ⏳ | Body: `batchId, quantityKg, buyerPhone, deliveryDistrict, deliveryAddress`. Never accepts amounts. → `{ orderId, tranId, gatewayUrl }` |
+| POST | `/orders` | 🔑👤 **(spec)** | Strict body: `batchId`, `quantityKg` (whole ≥ 1), `deliveryAddress` (5–300), optional `buyerPhone` / `deliveryDistrict` (default: profile). Price, charge, total, buyer identity, status, tranId → 400 if sent. 503 `PAYMENT_NOT_CONFIGURED` without SSLCommerz credentials; 404 batch; 409 `BATCH_NOT_ORDERABLE` (not open, harvest day reached, < one minimum order left); 400 below `minOrderKg`; 409 `INSUFFICIENT_STOCK` above `availableKg`; 400 `AMOUNT_OUT_OF_RANGE` (total outside ৳10–৳500,000); 502 `PAYMENT_GATEWAY_ERROR` (order closed as failed). → **201** `{ orderId, tranId, totalAmount, gatewayUrl, order }` (pending/unpaid; stock not reserved). See [PAYMENTS.md](PAYMENTS.md) |
 | GET | `/orders/my` | 🔑👤 **(spec)** | `?status=` |
 | GET | `/orders/my/stats` | 🔑👤 | (not mounted yet) totalOrders, activeOrders, totalKg, totalSpent |
 | GET | `/orders/by-tran/:tranId` | 🔑👤 | Owner only (another buyer's tranId → 404, same as missing); used by the /payment/* pages |
+| POST | `/orders/by-tran/:tranId/verify-payment` | 🔑👤 | Owner only. Re-checks an unpaid order with SSLCommerz by tran_id and settles a found payment (missed/unverifiable callback). → `{ outcome, order }`; 502 if SSLCommerz is unreachable |
 | POST | `/orders/:id/retry-payment` | 🔑👤 | **Pending decision A1**: new tranId for a `failed` order whose batch is still orderable |
 
 ## Payments (`modules/payment`)
 | Method | Path | Guard | Notes |
 |---|---|---|---|
-| GET | `/payments/my` | 🔑👤 **(spec)** | Buyer's payment records |
-| POST | `/payments/sslcommerz/success` | gateway | Validates `val_id` server-to-server, settles, 303 → client |
-| POST | `/payments/sslcommerz/fail` | gateway | 303 → `/payment/fail?tranId=` |
-| POST | `/payments/sslcommerz/cancel` | gateway | 303 → `/payment/cancel?tranId=` |
+| GET | `/payments/my` | 🔑👤 **(spec)** | The caller's VALID / FAILED / CANCELLED records (by token email) |
+| POST | `/payments/sslcommerz/success` | gateway | Form post. Validation API decides; settles in one transaction (Challenge 4). 303 → `CLIENT/payment/success` · `sold-out` (refund_pending) · `fail` · `pending` (`?tranId=`) |
+| POST | `/payments/sslcommerz/fail` | gateway | pending → failed + FAILED record (once); a paid order is never downgraded. 303 → `/payment/fail?tranId=` |
+| POST | `/payments/sslcommerz/cancel` | gateway | pending → failed + CANCELLED record (once). 303 → `/payment/cancel?tranId=` |
+| POST | `/payments/sslcommerz/ipn` | gateway | Server-to-server notice (sent when `SERVER_URL` is https). VALID → same validation path; other statuses → unpaid attempt. → 200 `{ outcome }` |
 
 ## Admin (`modules/admin`)
 | Method | Path | Guard | Notes |

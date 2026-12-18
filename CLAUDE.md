@@ -12,6 +12,7 @@ The Express API for **KrishiHaat**, a farm-to-home harvest pre-order platform (P
 | `docs/ARCHITECTURE.md` | Folder layout, request pipeline, auth design, payment flow, deployment |
 | `docs/API.md` | Every endpoint and its guards. **Spec rows are fixed** |
 | `docs/AUTH-SETUP.md` | BetterAuth/Google URLs, Google Cloud Console steps, auth env vars |
+| `docs/PAYMENTS.md` | Order + SSLCommerz flow, trust model, states, sandbox setup and testing |
 | `docs/DATABASE.md` | Collections, field rules, indexes, rule-enforcement map |
 | `docs/CONVENTIONS.md` | Response/error envelope, error codes, naming, commits |
 | `docs/DECISIONS.md` | ADRs + open decisions; add one when you change direction |

@@ -94,7 +94,7 @@ Why it was slow: every sort ends with `_id` (stable paging), and no index contai
 | Order only from an open batch before its harvest day, not sold out | `order.rules.assertBatchOrderable` |
 | Quantity: whole, ≥ min, ≤ available | `order.rules.assertValidQuantity` + model `wholeNumber` |
 | Server computes `totalAmount` | `Order` `pre("validate")` via `order.rules.computeTotalAmount` |
-| Stock decreases only after a validated payment, never below 0 | payment settlement (Segment 11): `Batch.findOneAndUpdate({ _id, status:"open", availableKg:{ $gte: qty } }, { $inc:{ availableKg: -qty } }, { returnDocument:"after" })` + partial unique VALID index |
+| Stock decreases only after a validated payment, never below 0 | payment settlement (`payment.service.ts`, Segment 8; see PAYMENTS.md): `Batch.findOneAndUpdate({ _id, status:"open", availableKg:{ $gte: qty } }, { $inc:{ availableKg: -qty } }, { returnDocument:"after" })` + partial unique VALID index |
 | Crop used by a batch can't be deleted | `Crop` query middleware on `deleteOne`/`deleteMany`/`findOneAndDelete` → 409 `CROP_IN_USE` |
 | Batch with confirmed/dispatched/delivered orders can't be deleted | `Batch` query middleware → 409 `BATCH_HAS_ORDERS` |
 | Operators can't modify others' batches | `batch.rules.assertOwner` + services filter by `operatorEmail` from the token |
