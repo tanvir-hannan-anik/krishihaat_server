@@ -6,8 +6,14 @@ import type { PublicBatchListQuery } from "./batch.validation.js";
 
 export const BatchController = {
   listPublic: (async (req, res) => {
-    const { batches, meta } = await BatchService.listPublic(req.query as unknown as PublicBatchListQuery);
-    sendResponse(res, { message: "Batches retrieved", data: batches, meta });
+    const result = await BatchService.listPublic(req.query as unknown as PublicBatchListQuery);
+    const message =
+      result.total === 0
+        ? "No harvest batches match your search. Try fewer filters or a different keyword."
+        : result.batches.length === 0
+          ? `Page ${result.page} is past the last page (${result.totalPages}).`
+          : `Showing ${result.batches.length} of ${result.total} batches`;
+    sendResponse(res, { message, data: result });
   }) satisfies RequestHandler,
 
   getPublic: (async (req, res) => {

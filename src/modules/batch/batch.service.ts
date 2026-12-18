@@ -11,6 +11,7 @@ import {
   assertEditable,
   assertFutureHarvestDate,
   nextAvailableKg,
+  orderability,
 } from "./batch.rules.js";
 import type { BatchSort, CreateBatchInput, PublicBatchListQuery, UpdateBatchInput } from "./batch.validation.js";
 
@@ -22,6 +23,10 @@ const withSoldKg = <T extends { totalKg: number; availableKg?: number | null }>(
   ...b,
   soldKg: b.totalKg - (b.availableKg ?? 0),
 });
+
+type PublicBatchDoc = { totalKg: number; availableKg?: number | null; minOrderKg: number; status: string; harvestDate: Date };
+/** Public shape: soldKg plus the display flags isSoldOut / isOrderable. */
+const toPublic = <T extends PublicBatchDoc>(b: T, now: Date) => ({ ...withSoldKg(b), ...orderability(b, now) });
 
 /** Fields never shown to the public: the operator's email is contact data, not catalogue data. */
 const PUBLIC_PROJECTION = "-operatorEmail";
@@ -38,35 +43,49 @@ const SORTS: Record<BatchSort, Record<string, 1 | -1>> = {
 const literal = (value: unknown) => ({ $literal: value });
 
 export const BatchService = {
-  /** Public catalogue (Challenges 1 + 3): open batches only, server-side search / filter / sort / paging. */
+  /**
+   * Public catalogue (Challenges 1 + 3): open batches only, with search, filters, sort and paging done in
+   * MongoDB. Every filter value is whitelisted or regex-escaped by the validator, and the sort spec comes
+   * from the fixed SORTS map, so no client string becomes a field name or operator.
+   *
+   * Query count: the page is read first; countDocuments runs only when the page is full or empty past
+   * page 1, because otherwise the total is simply skip + rows (a short page is the last page).
+   */
   async listPublic(q: PublicBatchListQuery) {
     const filter: Record<string, unknown> = { status: "open" };
     if (q.category) filter.category = q.category;
     if (q.district) filter.district = q.district;
-    if (q.available === "true") filter.availableKg = { $gt: 0 };
+    // "Available now" uses the same rule as isSoldOut: at least one minimum order left.
+    if (q.available === "true") filter.$expr = { $gte: ["$availableKg", "$minOrderKg"] };
     if (q.search) {
       const rx = new RegExp(escapeRegex(q.search), "i");
       filter.$or = [{ title: rx }, { cropName: rx }];
     }
-    const [batches, total] = await Promise.all([
-      Batch.find(filter)
-        .select(PUBLIC_PROJECTION)
-        .sort(SORTS[q.sort])
-        .skip((q.page - 1) * q.limit)
-        .limit(q.limit)
-        .lean(),
-      Batch.countDocuments(filter),
-    ]);
+
+    const skip = (q.page - 1) * q.limit;
+    const rows = await Batch.find(filter).select(PUBLIC_PROJECTION).sort(SORTS[q.sort]).skip(skip).limit(q.limit).lean();
+    const isLastPage = rows.length > 0 && rows.length < q.limit;
+    const total = isLastPage || (q.page === 1 && rows.length === 0) ? skip + rows.length : await Batch.countDocuments(filter);
+    const totalPages = Math.ceil(total / q.limit);
+
+    const now = new Date();
     return {
-      batches: batches.map(withSoldKg),
-      meta: { page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) },
+      batches: rows.map((b) => toPublic(b, now)),
+      total,
+      page: q.page,
+      limit: q.limit,
+      totalPages,
+      hasPrevPage: q.page > 1 && total > 0,
+      hasNextPage: q.page < totalPages,
+      /** The query as the server understood it (after defaults and clean-up), so the UI can echo it. */
+      query: { search: q.search ?? "", category: q.category ?? null, district: q.district ?? null, sort: q.sort, available: q.available === "true" },
     };
   },
 
   async getPublic(id: string) {
     const batch = await Batch.findById(id).select(PUBLIC_PROJECTION).lean();
     if (!batch) throw ApiError.notFound("Batch not found");
-    return withSoldKg(batch);
+    return toPublic(batch, new Date());
   },
 
   /** The caller's own batches. The owner comes from the verified token, never from the request. */

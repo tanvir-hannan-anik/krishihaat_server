@@ -58,6 +58,20 @@ export function nextAvailableKg(batch: { totalKg: number; availableKg: number },
 }
 
 /**
+ * Catalogue flags shown on every public batch. A batch is SOLD OUT when less than one minimum order
+ * is left (R3: an order is ≥ minOrderKg and ≤ availableKg, so nothing smaller can be bought).
+ * It is ORDERABLE only while open, not sold out and before its harvest day (orders close that day).
+ * The order service (Segment 8) re-checks all of this on the server; these flags are for display.
+ */
+export function orderability(
+  batch: { status: string; availableKg?: number | null; minOrderKg: number; harvestDate: Date },
+  now: Date = new Date(),
+) {
+  const isSoldOut = (batch.availableKg ?? 0) < batch.minOrderKg;
+  return { isSoldOut, isOrderable: batch.status === "open" && !isSoldOut && isBeforeHarvestDay(batch.harvestDate, now) };
+}
+
+/**
  * Batch status machine. delivered and cancelled are final.
  * `cascade` says which orders follow the batch, and to what.
  */
