@@ -1,7 +1,14 @@
-# Payments: orders + SSLCommerz (sandbox)
+# Payments: orders + Stripe Checkout / SSLCommerz
 
 How a pre-order becomes a paid order, what the server trusts, and how to configure and test it.
-Code: `src/modules/order/*`, `src/modules/payment/*`, `src/lib/sslcommerz.ts`. Decisions: ADR-036 – ADR-041.
+Code: `src/modules/order/*`, `src/modules/payment/*`, `src/lib/stripe.ts`, `src/lib/sslcommerz.ts`.
+Decisions: ADR-036 – ADR-041 (SSLCommerz, settlement), ADR-052 – ADR-054 (Stripe).
+
+**Two gateways, one settlement.** `PAYMENT_PROVIDER` picks the gateway for NEW orders (empty → `stripe` when
+`STRIPE_SECRET_KEY` is set, otherwise `sslcommerz`). Each order stores its `gateway`, and is only ever settled by that
+gateway. Both gateways end in the same code (`payment.settlement.ts`): one VALID payment per tranId, the atomic stock
+decrement (Challenge 4) and the order change, in one transaction. Stripe is documented in §6; §1–§5 describe SSLCommerz
+and the shared rules.
 
 ## 1. Setup (owner action)
 
@@ -114,3 +121,69 @@ An operator cancelling an open batch moves its confirmed orders to cancelled / `
 
 Tests: the Segment 8 suite runs the real app and the real SSLCommerz client against a fake gateway at the network
 boundary (`fetch` to `sandbox.sslcommerz.com`), see `docs/PROGRESS.md`.
+
+## 6. Stripe Checkout (test mode)
+
+Since 2026-12-18 the owner uses Stripe while the SSLCommerz sandbox is unavailable (ADR-052). The buyer pays on Stripe's
+hosted Checkout page; the client only follows the `gatewayUrl` the server returns, exactly as with SSLCommerz.
+
+### 6.1 Setup (owner action)
+1. Sign in at https://dashboard.stripe.com and switch on **Test mode** (no business activation is needed for test mode).
+2. **Developers → API keys** (https://dashboard.stripe.com/test/apikeys): copy the **Secret key** (`sk_test_…`).
+   The publishable key (`pk_test_…`) is not needed: Checkout is a redirect, the browser never talks to Stripe's API.
+3. Put it in `krishihaat_server/.env` (never in the client, never committed):
+   ```
+   STRIPE_SECRET_KEY=sk_test_...
+   PAYMENT_PROVIDER=stripe            # optional; empty already means stripe when the key is set
+   SERVER_URL=http://localhost:5000   # Stripe sends the browser back to SERVER_URL/api/payments/stripe/*
+   ```
+4. Restart `npm run dev`. `POST /api/orders` now returns a `https://checkout.stripe.com/...` `gatewayUrl`.
+5. **Webhook (recommended, required in production).** It settles orders whose buyer closed the tab after paying.
+   - Deployed: **Developers → Webhooks → Add endpoint** (https://dashboard.stripe.com/test/webhooks), URL
+     `https://<deployed server>/api/payments/stripe/webhook`, events `checkout.session.completed`,
+     `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`.
+     Copy its **Signing secret** (`whsec_…`) into `STRIPE_WEBHOOK_SECRET`.
+   - Local: install the Stripe CLI, run `stripe login`, then
+     `stripe listen --forward-to localhost:5000/api/payments/stripe/webhook`; it prints a `whsec_…` for this session.
+   - Without `STRIPE_WEBHOOK_SECRET` the webhook answers 503 and the redirect flow still works.
+
+No return URL is registered in the dashboard: success and cancel URLs are sent with every Checkout Session.
+
+### 6.2 Flow
+1. `POST /orders` (gateway `stripe`): server computes the total, creates the pending order, then creates a Checkout Session:
+   one line item for the whole order, `currency: bdt`, `unit_amount = total × 100` (paisa), `client_reference_id` and
+   `metadata` = order id + tranId, `customer_email`, `expires_at` = 31 min, idempotency key `kh-checkout-<tranId>`.
+   The session id is stored on the order (`gatewaySessionId`). Stripe failure → the order is closed as failed and the API
+   answers 502 `PAYMENT_GATEWAY_ERROR`; Stripe's own minimum/maximum amount → 400 `AMOUNT_OUT_OF_RANGE`.
+2. Paid → Stripe redirects the browser to `GET /api/payments/stripe/success?tranId=…`.
+   Back without paying → `GET /api/payments/stripe/cancel?tranId=…`.
+3. Webhook `POST /api/payments/stripe/webhook` (raw body, signature checked with `STRIPE_WEBHOOK_SECRET`).
+4. Every path re-reads the session **from Stripe by the stored session id** and then:
+   - `payment_status = paid` and session id, tranId, order id (`metadata` + `client_reference_id`), `BDT` and the amount
+     in paisa all match → settle (shared settlement; the VALID payment stores the PaymentIntent id as `valId`, the charge
+     id as `bankTranId`, the card brand as `cardType`);
+   - paid but anything mismatches → FAILED record with the reason, no stock change;
+   - cancel redirect with the session still open → the server **expires** the session at Stripe, re-reads it (the buyer may
+     have paid a moment before) and records CANCELLED only if it is still unpaid;
+   - session `expired` (31 min passed) → FAILED record "expired";
+   - still open, or an async payment processing → nothing changes (`/payment/pending`).
+5. Stripe unreachable → nothing changes (`/payment/pending`); the webhook or the buyer's **Check payment**
+   (`verify-payment`, which re-reads the session) settles it later.
+
+### 6.3 What is trusted
+Nothing in the redirect URL or the webhook payload decides anything: the URL only says which order to look at, and the
+webhook payload is used only after its signature checks out, and even then the session is re-read from Stripe.
+SSLCommerz callbacks never change a Stripe order (and the other way round).
+
+### 6.4 Testing in test mode
+1. Log in as a buyer, reserve kilos on a batch, you land on Stripe Checkout.
+2. Card `4242 4242 4242 4242`, any future expiry, any CVC, any postcode → `/payment/success`, order `confirmed`/`paid`,
+   stock reduced once, one `VALID` payment with `gateway: "stripe"`.
+3. Card `4000 0000 0000 0002` (declined): Stripe shows the error on its own page and nothing changes until the buyer
+   pays or leaves. Press the back arrow on Checkout → `/payment/cancel`, a `CANCELLED` record.
+4. With `stripe listen` running, close the tab right after paying: the webhook settles the order.
+5. Verified 2026-12-18 with a fake Stripe API (29 checks: create, redirect before/after payment, idempotent repeat +
+   webhook, bad/missing signature, amount tampering, cancel, cancel racing a payment, SSLCommerz callback on a Stripe
+   order, reconcile, expiry, amount limit, unknown tranId) and the real SDK's error mapping. **Not yet verified against
+   real Stripe test mode: needs the owner's `sk_test_` key.**
+

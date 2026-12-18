@@ -61,11 +61,11 @@ The client calls these through its own origin (Next rewrite). They are not wrapp
 ## Orders (`modules/order`)
 | Method | Path | Guard | Notes |
 |---|---|---|---|
-| POST | `/orders` | 🔑👤 **(spec)** | Strict body: `batchId`, `quantityKg` (whole ≥ 1), `deliveryAddress` (5–300), optional `buyerPhone` / `deliveryDistrict` (default: profile). Price, charge, total, buyer identity, status, tranId → 400 if sent. 503 `PAYMENT_NOT_CONFIGURED` without SSLCommerz credentials; 404 batch; 409 `BATCH_NOT_ORDERABLE` (not open, harvest day reached, < one minimum order left); 400 below `minOrderKg`; 409 `INSUFFICIENT_STOCK` above `availableKg`; 400 `AMOUNT_OUT_OF_RANGE` (total outside ৳10–৳500,000); 502 `PAYMENT_GATEWAY_ERROR` (order closed as failed). → **201** `{ orderId, tranId, totalAmount, gatewayUrl, order }` (pending/unpaid; stock not reserved). See [PAYMENTS.md](PAYMENTS.md) |
+| POST | `/orders` | 🔑👤 **(spec)** | Strict body: `batchId`, `quantityKg` (whole ≥ 1), `deliveryAddress` (5–300), optional `buyerPhone` / `deliveryDistrict` (default: profile). Price, charge, total, buyer identity, status, tranId → 400 if sent. 503 `PAYMENT_NOT_CONFIGURED` when the active gateway (`PAYMENT_PROVIDER`: Stripe or SSLCommerz) has no credentials; 404 batch; 409 `BATCH_NOT_ORDERABLE` (not open, harvest day reached, < one minimum order left); 400 below `minOrderKg`; 409 `INSUFFICIENT_STOCK` above `availableKg`; 400 `AMOUNT_OUT_OF_RANGE` (total outside ৳10–৳500,000, or outside Stripe's limits); 502 `PAYMENT_GATEWAY_ERROR` (order closed as failed). → **201** `{ orderId, tranId, totalAmount, gateway, gatewayUrl, order }` (`gateway`: `stripe` or `sslcommerz`; `gatewayUrl`: Stripe Checkout or the SSLCommerz page) (pending/unpaid; stock not reserved). See [PAYMENTS.md](PAYMENTS.md) |
 | GET | `/orders/my` | 🔑👤 **(spec)** | `?status=` |
 | GET | `/orders/my/stats` | 🔑👤 | (not mounted yet) totalOrders, activeOrders, totalKg, totalSpent |
 | GET | `/orders/by-tran/:tranId` | 🔑👤 | Owner only (another buyer's tranId → 404, same as missing); used by the /payment/* pages |
-| POST | `/orders/by-tran/:tranId/verify-payment` | 🔑👤 | Owner only. Re-checks an unpaid order with SSLCommerz by tran_id and settles a found payment (missed/unverifiable callback). → `{ outcome, order }`; 502 if SSLCommerz is unreachable |
+| POST | `/orders/by-tran/:tranId/verify-payment` | 🔑👤 | Owner only. Re-checks an unpaid order with its gateway (SSLCommerz: query by tran_id; Stripe: re-read the Checkout Session) and settles a found payment (missed/unverifiable callback). → `{ outcome, order }`; 502 if the gateway is unreachable |
 | POST | `/orders/:id/retry-payment` | 🔑👤 | **Pending decision A1**: new tranId for a `failed` order whose batch is still orderable |
 
 ## Payments (`modules/payment`)
@@ -76,6 +76,9 @@ The client calls these through its own origin (Next rewrite). They are not wrapp
 | POST | `/payments/sslcommerz/fail` | gateway | pending → failed + FAILED record (once); a paid order is never downgraded. 303 → `/payment/fail?tranId=` |
 | POST | `/payments/sslcommerz/cancel` | gateway | pending → failed + CANCELLED record (once). 303 → `/payment/cancel?tranId=` |
 | POST | `/payments/sslcommerz/ipn` | gateway | Server-to-server notice (sent when `SERVER_URL` is https). VALID → same validation path; other statuses → unpaid attempt. → 200 `{ outcome }` |
+| GET | `/payments/stripe/success?tranId=` | gateway | Stripe Checkout return. Re-reads the session from Stripe; settles when paid and matching (same transaction as above). 303 → `success` · `sold-out` · `fail` · `pending` (`?tranId=`) |
+| GET | `/payments/stripe/cancel?tranId=` | gateway | Expires the open session at Stripe, re-reads it; still unpaid → pending → failed + CANCELLED record. 303 → `/payment/cancel?tranId=` (or `success` if it was paid meanwhile) |
+| POST | `/payments/stripe/webhook` | Stripe signature | Raw JSON body, `Stripe-Signature` checked with `STRIPE_WEBHOOK_SECRET` (400 if invalid, 503 if not configured). `checkout.session.completed` / `async_payment_succeeded` → re-read + settle; `async_payment_failed` / `expired` → FAILED; other events ignored. → 200 `{ type, outcome }` |
 
 ## Admin (`modules/admin`)
 | Method | Path | Guard | Notes |

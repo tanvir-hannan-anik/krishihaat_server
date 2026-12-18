@@ -2,7 +2,7 @@
 
 Update at the end of every segment: what changed, commits made, what is next. The master requirement checklist lives at the workspace root (`../REQUIREMENTS-CHECKLIST.md`) and is not committed.
 
-**Meaningful commits: 47 / 12** (Segments 2–10; Segment 10 committed 2026-12-18)
+**Meaningful commits: 50 / 12** (Segments 2–10 + the Segment 14 Stripe gateway, committed 2026-12-18)
 
 | Segment | Date | Scope | Server outcome | Commits |
 |---|---|---|---|---|
@@ -18,6 +18,7 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 | 8 | 2026-12-18 | Orders + SSLCommerz | `POST /orders` (strict body, server pricing + buyer identity, ৳10–৳500k, pending/unpaid, unguessable tranId, session init; 503 without credentials). Own SSLCommerz client (init, Validation API, query by tran_id; timeouts). Success/fail/cancel/IPN callbacks: Validation API decides; one transaction = VALID payment + atomic `$inc` (Challenge 4) + order change; sold out → cancelled/refund_pending with the VALID payment kept; idempotent (partial unique index + unpaid/pending conditions); network failure changes nothing; `verify-payment` recovery. Payment records keep bank tran id, card, gateway status, reason. Production requires https `SERVER_URL`. ADR-036–041, docs/PAYMENTS.md. Tests: 81 checks × 3 runs against a fake gateway at the fetch boundary (incl. 30-buyer race, 20-callback storm), Segment 5–7 suites re-run (82/110/56), Newman 49 requests / 94 assertions / 0 failed | 5 |
 | 9 | 2026-12-18 | Operator + admin workflows, analytics | `PATCH /batches/:id/status`: open → dispatched/cancelled, dispatched → delivered; owner + verified only; one transaction (conditional batch update + order cascade; cancel → confirmed orders cancelled/refund_pending, pending cancelled; payments untouched, nothing marked refunded; ADR-043). `GET /batches/:id/orders` buyer list + summary. `GET /operator/stats`, `GET /admin/stats` (+ revenue-by-category and orders-per-month charts, ADR-044), admin users `role`/`verified` filters, admin batches, payment totals: all from aggregation pipelines with one revenue rule (VALID + order still paid, ADR-042). Shared `utils/transaction`. Fix: a batch with refund-pending orders can no longer be deleted (ADR-045). Tests: 65 workflow checks (guards, every transition, cascades, concurrent changes vs. payments, cross-operator, verify/unverify, aggregation figures vs. independent sums, index use), Segment 5–8 suites re-run (82/110/56/81), Newman 82 requests / 153 assertions / 0 failed | 6 |
 | 10 | 2026-12-18 | Gemini AI, seed, backend QA, production readiness | `POST /api/ai/assistant` (buyers; `/ai/chat` alias): own Gemini REST client with a model fallback chain and 55 s budget (ADR-049), per-question DB snapshot of active crops + orderable batches, `[#n]` references swapped for DB records (ADR-048), contact details redacted, per-buyer limits 6/min + 50/day after validation, friendly 429/503 (ADR-050). `npm run seed`: 6 accounts (passwords from `SEED_*`), 10 crops, 13 batches in every state, paid / refund-pending / failed / cancelled orders with consistent payments, all flagged `isDemo` (ADR-046/047), create-if-missing + one transaction per batch. Production: https, non-localhost `SERVER_URL` / `CLIENT_URL` / `BETTER_AUTH_URL` enforced (ADR-051); dev server waits for indexes before listening (first-sign-up WriteConflict). Complete README. **Verified:** Segment 10 suite 33/33 (seed twice + consistency, AI with fake Gemini incl. failures / fallbacks / limits, 13-step journey, DB errors), authz 83 + S6 110 + S7 56 + S8 81 + S9 65, Newman 89 requests / 162 assertions / 0 failed, production-mode probe (startup URL checks, DB down → clean 503, no stack, CORS, headers), real Gemini calls answered with grounded data in 2–3 s. SSLCommerz still unverified against the real sandbox (no credentials) | 6 |
+| 14 (server part) | 2026-12-18 | Stripe Checkout gateway | Owner asked to switch to Stripe (SSLCommerz sandbox unreachable). `stripe` SDK; `lib/stripe.ts` (Checkout Session create/retrieve/expire, webhook signature, errors → `GatewayError`); `PAYMENT_PROVIDER` / `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` (optional); `gateway` + `gatewaySessionId` on orders, `gateway` on payments; shared `payment.settlement.ts`; `GET /payments/stripe/success|cancel`, signed `POST /payments/stripe/webhook`; verify-payment re-reads Stripe sessions; SSLCommerz callbacks cannot touch Stripe orders. ADR-052–054, PAYMENTS.md §6. **Verified:** typecheck, build, 29-check Stripe flow suite against a fake Stripe API on an in-memory replica set, real SDK error mapping (invalid key → NOT_CONFIGURED). Not yet run against real Stripe test mode (needs the owner's key) | 3 |
 
 ## Suggested commits for Segments 2–3 (on approval)
 1. `docs: add architecture, API contract, PRD and project context`
@@ -80,11 +81,17 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 45. `fix(config): require deployed https URLs in production`
 46. `fix(server): build indexes before listening in development`
 47. `docs: complete the server README and document AI, seed and ADRs 046-051`
+48. `feat(payment): add a Stripe Checkout client and gateway selection`
+49. `feat(payment): settle Stripe Checkout through redirects and a signed webhook`
+50. `docs(payment): document the Stripe gateway and ADRs 052-054`
 
 ## Owner action: seed data
 - Add `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_OPERATOR_PASSWORD`, `SEED_USER_PASSWORD` to `.env` (own passwords), then `npm run db:check` and `npm run seed` (production: `-- --yes`). Put the test accounts in the README after deployment.
 
-## Owner action: SSLCommerz sandbox (pending, site unreachable on 2026-12-18)
+## Owner action: Stripe test key (needed to finish the payment test)
+- PAYMENTS.md §6.1: put `STRIPE_SECRET_KEY=sk_test_…` in `.env` (Dashboard → Developers → API keys, test mode), restart, pay once with `4242 4242 4242 4242`. Optional locally / required in production: `STRIPE_WEBHOOK_SECRET` (§6.1 step 5).
+
+## Owner action: SSLCommerz sandbox (pending, site unreachable on 2026-12-18; Stripe used meanwhile, ADR-052)
 - Follow docs/PAYMENTS.md §1: register a sandbox store, put `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` in `.env`, restart, pay once with a test card (§1 "Testing a sandbox transaction").
 
 ## Owner action after deploying Segment 7
