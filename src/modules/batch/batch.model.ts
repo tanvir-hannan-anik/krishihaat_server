@@ -66,15 +66,22 @@ batchSchema.pre("validate", function () {
   }
 });
 
-/** Integrity rule: a batch with paid (confirmed / dispatched / delivered) orders cannot be deleted. */
+/**
+ * Integrity rule: a batch that took money cannot be deleted. That is any paid
+ * (confirmed / dispatched / delivered) order, and any refund_pending order (sold out at
+ * settlement, or the batch was cancelled): the refund is still owed and needs its batch.
+ */
 async function blockDeleteWithOrders(this: Query<unknown, unknown>) {
   const ids = await this.model.find(this.getFilter()).distinct("_id");
   if (!ids.length) return;
   const hasOrders = await this.model.db
     .model("Order")
-    .exists({ batchId: { $in: ids }, status: { $in: COMMITTED_ORDER_STATUSES } });
+    .exists({
+      batchId: { $in: ids },
+      $or: [{ status: { $in: COMMITTED_ORDER_STATUSES } }, { paymentStatus: "refund_pending" }],
+    });
   if (hasOrders) {
-    throw ApiError.conflict("BATCH_HAS_ORDERS", "This batch has confirmed orders and cannot be deleted.");
+    throw ApiError.conflict("BATCH_HAS_ORDERS", "This batch has paid or refund-pending orders and cannot be deleted.");
   }
 }
 batchSchema.pre(["deleteOne", "deleteMany", "findOneAndDelete"], { query: true, document: false }, blockDeleteWithOrders);
