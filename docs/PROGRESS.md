@@ -2,7 +2,7 @@
 
 Update at the end of every segment: what changed, commits made, what is next. The master requirement checklist lives at the workspace root (`../REQUIREMENTS-CHECKLIST.md`) and is not committed.
 
-**Meaningful commits: 12 / 12** (Segments 2–4, pushed 2026-12-18)
+**Meaningful commits: 13 / 12** (Segments 2–4 + startup fix, pushed 2026-12-18)
 
 | Segment | Date | Scope | Server outcome | Commits |
 |---|---|---|---|---|
@@ -11,6 +11,7 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 | 3 | 2026-12-18 | DB + foundation | ESM TS project (Express 5, Mongoose 9, zod 4, helmet, cors); zod env; cached DB connection; error pipeline; validateRequest; notFound; requireDB; health; 5 models with indexes and integrity hooks; order/batch rule helpers; `db:check`; Vercel entry; DATABASE.md. **Verified:** typecheck, build, 45 DB/rule checks on a real replica set, HTTP probes (health, 404, bad JSON, CORS, headers), production mode with the DB down leaks nothing | see below |
 
 | 4 | 2026-12-18 | Authentication | Owner's Atlas URI verified (`db:check`: connected, 5 collections + indexes). BetterAuth 1.7.30 in Express (`lib/auth.ts`, mongo adapter on the shared client, email/password + Google, jwt plugin, 7-day sessions, rate limits in production); sign-up/update-user hooks (role sanitising, operator farmName, protected fields → 403); `verifyToken` (in-process `verifyJWT`), `verifyUser/Operator/Admin`, `requireVerifiedOperator`; `GET /api/users/me`; AUTH-SETUP.md (Google Console guide). **Verified:** 44 server auth checks + 30 client↔server e2e checks (see client PROGRESS) | see below |
+| 4 (fix) | 2026-12-18 | Startup bug | Express 5 hands `listen` errors to the callback: with the port in use, the server printed "listening" and hung. Now it prints a clear EADDRINUSE message and exits 1 | – |
 
 ## Suggested commits for Segments 2–3 (on approval)
 1. `docs: add architecture, API contract, PRD and project context`

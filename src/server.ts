@@ -12,7 +12,18 @@ async function main() {
     process.exit(1);
   }
 
-  const server: Server = app.listen(env.PORT, () => {
+  // Express 5 passes listen errors (e.g. EADDRINUSE) to this callback instead of throwing them.
+  const server: Server = app.listen(env.PORT, (error?: Error) => {
+    if (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      console.error(
+        code === "EADDRINUSE"
+          ? `[server] Port ${env.PORT} is already in use. Stop the other process using it (or set PORT in .env) and start again.`
+          : `[server] could not start: ${error.message}`,
+      );
+      void disconnectDB().finally(() => process.exit(1));
+      return;
+    }
     console.info(`[server] KrishiHaat API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
   });
 
