@@ -1,5 +1,5 @@
 import { Schema, model, type HydratedDocument, type InferSchemaType } from "mongoose";
-import { ORDER_STATUS, PAYMENT_STATUS } from "../../constants/enums.js";
+import { ORDER_STATUS, PAYMENT_GATEWAYS, PAYMENT_STATUS } from "../../constants/enums.js";
 import { DISTRICTS } from "../../constants/districts.js";
 import { BD_PHONE_REGEX } from "../../utils/validators.js";
 import { wholeNumber } from "../../utils/validators.js";
@@ -41,6 +41,10 @@ const orderSchema = new Schema(
     status: { type: String, enum: ORDER_STATUS, default: "pending" },
     paymentStatus: { type: String, enum: PAYMENT_STATUS, default: "unpaid" },
     tranId: { type: String, required: true, trim: true },
+    /** The gateway this order is paid through. Orders from before Stripe have none: they are SSLCommerz. */
+    gateway: { type: String, enum: PAYMENT_GATEWAYS, default: "sslcommerz" },
+    /** Stripe Checkout Session id (cs_…). The server always re-reads the session from Stripe by this id. */
+    gatewaySessionId: { type: String, trim: true },
     /** Demo data written by `npm run seed` (ADR-046). Real orders and SSLCommerz payments are always false. */
     isDemo: { type: Boolean, default: false },
   },

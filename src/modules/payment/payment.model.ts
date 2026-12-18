@@ -1,13 +1,14 @@
 import { Schema, model, type HydratedDocument, type InferSchemaType } from "mongoose";
-import { CURRENCY, TRANSACTION_STATUS } from "../../constants/enums.js";
+import { CURRENCY, PAYMENT_GATEWAYS, TRANSACTION_STATUS } from "../../constants/enums.js";
 
-/** Collection 5/5: payments. Every SSLCommerz transaction attempt (VALID, FAILED or CANCELLED). */
+/** Collection 5/5: payments. Every gateway transaction attempt (VALID, FAILED or CANCELLED). */
 const paymentSchema = new Schema(
   {
     orderId: { type: Schema.Types.ObjectId, ref: "Order", required: true },
     batchId: { type: Schema.Types.ObjectId, ref: "Batch", required: true },
     tranId: { type: String, required: true, trim: true },
-    /** SSLCommerz validation id, present on VALID payments only. */
+    gateway: { type: String, enum: PAYMENT_GATEWAYS, default: "sslcommerz" },
+    /** SSLCommerz val_id or Stripe PaymentIntent id; present on VALID payments only. */
     valId: {
       type: String,
       trim: true,

@@ -6,6 +6,7 @@ import { env } from "./config/env.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { notFound } from "./middlewares/notFound.js";
 import { authHandler } from "./modules/auth/auth.routes.js";
+import { PaymentController } from "./modules/payment/payment.controller.js";
 import "./modules/registry.js";
 import routes from "./routes/index.js";
 import { sendResponse } from "./utils/sendResponse.js";
@@ -28,6 +29,9 @@ app.use(
 
 // BetterAuth: mounted BEFORE the body parsers (it reads the raw body itself).
 app.all("/api/auth/*splat", authHandler);
+
+// Stripe webhook: the signature is checked over the RAW bytes, so it must come before express.json.
+app.post("/api/payments/stripe/webhook", express.raw({ type: "application/json", limit: "1mb" }), PaymentController.stripeWebhook);
 
 app.use(express.json({ limit: "100kb" }));
 app.use(express.urlencoded({ extended: true, limit: "100kb" })); // SSLCommerz posts form data

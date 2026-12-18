@@ -1,66 +1,33 @@
-import type mongoose from "mongoose";
 import type { TransactionStatus } from "../../constants/enums.js";
 import { GatewayError, sslcommerz, type GatewayTransaction } from "../../lib/sslcommerz.js";
 import { ApiError } from "../../utils/ApiError.js";
-import { TRAN_ID_PATTERN } from "../../utils/tranId.js";
-import { inTransaction } from "../../utils/transaction.js";
-import { Batch } from "../batch/batch.model.js";
 import { Order } from "../order/order.model.js";
 import { Payment } from "./payment.model.js";
+import {
+  field,
+  findOrder,
+  outcomeOf,
+  recordUnpaidAttempt,
+  settleValidPayment,
+  type OrderSnapshot,
+  type PaymentOutcome,
+  type SettlementResult,
+} from "./payment.settlement.js";
+import { StripePaymentService } from "./stripe.service.js";
+
+export type { PaymentOutcome, SettlementResult } from "./payment.settlement.js";
 
 /**
- * SSLCommerz settlement (docs/PAYMENTS.md).
+ * SSLCommerz settlement + the gateway-independent payment queries (docs/PAYMENTS.md).
  *
  * Trust model: the success / fail / cancel / IPN callbacks are PUBLIC form posts. Their fields are hints,
  * never facts. A payment counts only after the Validation API confirms it and it matches the stored order
- * (tran_id, amount, currency, order id). Every state change is conditional, so repeated or racing callbacks
- * cannot apply twice:
- *  - one VALID payment per tranId (partial unique index) → stock is decremented at most once;
- *  - stock: findOneAndUpdate({ _id, status: "open", availableKg ≥ qty }, { $inc: -qty })  (Challenge 4);
- *  - the order moves only out of paymentStatus "unpaid" (settle) or status "pending" (fail / cancel);
- *  - payment record + stock + order change commit together in one transaction.
+ * (tran_id, amount, currency, order id). The state changes themselves live in payment.settlement.ts
+ * (shared with Stripe): conditional, idempotent, one transaction each.
  */
 
-/** What the buyer is told (the controller maps this to a client page). */
-export type PaymentOutcome = "confirmed" | "sold_out" | "failed" | "cancelled" | "pending" | "unknown";
-export type SettlementResult = { outcome: PaymentOutcome; tranId?: string };
-
-type OrderSnapshot = {
-  _id: mongoose.Types.ObjectId;
-  batchId: mongoose.Types.ObjectId;
-  tranId: string;
-  quantityKg: number;
-  /** Always set: computed by the order model on save. */
-  totalAmount: number;
-  status: string;
-  paymentStatus: string;
-  buyerEmail: string;
-  operatorEmail: string;
-  cropName: string;
-};
-
 const PAID_GATEWAY_STATUSES = new Set(["VALID", "VALIDATED"]);
-/** Thrown inside a transaction when another request already settled the order; aborts it cleanly. */
-class AlreadySettled extends Error {}
-
-/** Callback fields are untrusted strings: trim, cap and default to "". */
-const field = (v: unknown, max = 300) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const toPaisa = (amount: string | undefined) => Math.round(Number.parseFloat(amount ?? "") * 100);
-const isDuplicateKey = (err: unknown) =>
-  typeof err === "object" && err !== null && ((err as { code?: number }).code === 11000 || /E11000/.test(String((err as Error).message)));
-
-/** The buyer-facing outcome of an order as it is stored now. */
-function outcomeOf(order: Pick<OrderSnapshot, "status" | "paymentStatus">): PaymentOutcome {
-  if (order.paymentStatus === "paid") return "confirmed";
-  if (order.paymentStatus === "refund_pending") return "sold_out";
-  if (order.status === "pending") return "pending";
-  return "failed"; // failed, or cancelled before payment (batch cancelled)
-}
-
-async function findOrder(tranId: string): Promise<OrderSnapshot | null> {
-  if (!TRAN_ID_PATTERN.test(tranId)) return null;
-  return Order.findOne({ tranId }).lean<OrderSnapshot>();
-}
 
 /** Why a Validation API answer cannot settle this order, or null when it can. */
 export function validationProblem(order: OrderSnapshot, v: GatewayTransaction): string | null {
@@ -73,108 +40,6 @@ export function validationProblem(order: OrderSnapshot, v: GatewayTransaction): 
   }
   if (v.value_a && v.value_a !== String(order._id)) return "The payment belongs to a different order";
   return null;
-}
-
-/**
- * Settle a VALIDATED payment (one transaction):
- *  1. insert the VALID payment (unique per tranId → a duplicate callback fails here and changes nothing);
- *  2. Challenge 4: atomic conditional stock decrement;
- *  3. order → confirmed/paid, or cancelled/refund_pending if the stock was gone.
- */
-async function settleValidPayment(order: OrderSnapshot, v: GatewayTransaction): Promise<SettlementResult> {
-  try {
-    const outcome = await inTransaction(async (session) => {
-      await Payment.create(
-        [
-          {
-            orderId: order._id,
-            batchId: order.batchId,
-            tranId: order.tranId,
-            valId: v.val_id,
-            amount: order.totalAmount,
-            currency: "BDT",
-            status: "VALID" as const,
-            cardType: field(v.card_type, 100),
-            cardIssuer: field(v.card_issuer, 100),
-            bankTranId: field(v.bank_tran_id, 100),
-            gatewayStatus: v.status,
-            gatewayTranDate: field(v.tran_date, 40),
-            riskLevel: field(v.risk_level, 10),
-            buyerEmail: order.buyerEmail,
-            operatorEmail: order.operatorEmail,
-            cropName: order.cropName,
-          },
-        ],
-        { session },
-      );
-
-      // Challenge 4: never read-subtract-save. The filter IS the stock check.
-      const batch = await Batch.findOneAndUpdate(
-        { _id: order.batchId, status: "open", availableKg: { $gte: order.quantityKg } },
-        { $inc: { availableKg: -order.quantityKg } },
-        { session, returnDocument: "after", projection: { _id: 1 } },
-      );
-
-      const next = batch
-        ? { status: "confirmed", paymentStatus: "paid" }
-        : { status: "cancelled", paymentStatus: "refund_pending" }; // paid, but sold out / batch closed
-      const updated = await Order.findOneAndUpdate(
-        { _id: order._id, paymentStatus: "unpaid" },
-        { $set: next },
-        { session, returnDocument: "after" },
-      );
-      if (!updated) throw new AlreadySettled();
-      return batch ? ("confirmed" as const) : ("sold_out" as const);
-    });
-    return { outcome, tranId: order.tranId };
-  } catch (err) {
-    if (err instanceof AlreadySettled || isDuplicateKey(err)) {
-      // Another callback (success / IPN / reconcile) got there first: report what it decided.
-      const current = await Order.findById(order._id).lean<OrderSnapshot>();
-      return { outcome: current ? outcomeOf(current) : "unknown", tranId: order.tranId };
-    }
-    throw err;
-  }
-}
-
-type UnpaidInfo = { gatewayStatus: string; reason: string; bankTranId?: string; cardType?: string; valId?: string };
-
-/**
- * A FAILED / CANCELLED attempt (one transaction): pending → failed (paymentStatus stays unpaid) plus one
- * FAILED / CANCELLED payment record. Only a PENDING order changes, so a repeated callback records nothing
- * and a paid order is never downgraded.
- */
-async function recordUnpaidAttempt(order: OrderSnapshot, kind: Exclude<TransactionStatus, "VALID">, info: UnpaidInfo) {
-  return inTransaction(async (session) => {
-    const moved = await Order.findOneAndUpdate(
-      { _id: order._id, status: "pending", paymentStatus: "unpaid" },
-      { $set: { status: "failed" } },
-      { session, returnDocument: "after" },
-    );
-    if (!moved) return false;
-    await Payment.create(
-      [
-        {
-          orderId: order._id,
-          batchId: order.batchId,
-          tranId: order.tranId,
-          ...(info.valId ? { valId: info.valId } : {}),
-          amount: order.totalAmount,
-          currency: "BDT",
-          status: kind,
-          cardType: info.cardType ?? "",
-          bankTranId: info.bankTranId ?? "",
-          gatewayStatus: info.gatewayStatus,
-          reason: info.reason,
-          buyerEmail: order.buyerEmail,
-          operatorEmail: order.operatorEmail,
-          cropName: order.cropName,
-        },
-      ],
-      { session },
-    );
-    return true;
-  });
 }
 
 /** Validation API → settle, or record a FAILED attempt. If SSLCommerz cannot be reached, change NOTHING. */
@@ -190,10 +55,22 @@ async function validateAndSettle(order: OrderSnapshot, valId: string): Promise<S
   }
 
   const problem = validationProblem(order, v);
-  if (!problem) return settleValidPayment(order, v);
+  if (!problem) {
+    return settleValidPayment(order, {
+      gateway: "sslcommerz",
+      valId: field(v.val_id, 100) || valId,
+      cardType: v.card_type,
+      cardIssuer: v.card_issuer,
+      bankTranId: v.bank_tran_id,
+      gatewayStatus: v.status,
+      gatewayTranDate: v.tran_date,
+      riskLevel: v.risk_level,
+    });
+  }
 
   console.warn(`[payment] rejected validation for ${order.tranId}: ${problem}`);
   await recordUnpaidAttempt(order, "FAILED", {
+    gateway: "sslcommerz",
     gatewayStatus: field(v.status, 40) || "UNKNOWN",
     reason: problem,
     bankTranId: field(v.bank_tran_id, 100),
@@ -217,7 +94,8 @@ async function handleUnpaidCallback(body: Record<string, unknown>, kind: "FAILED
   const order = await findOrder(field(body.tran_id, 64));
   if (!order) return { outcome: "unknown" };
   const asked: PaymentOutcome = kind === "CANCELLED" ? "cancelled" : "failed";
-  if (order.paymentStatus !== "unpaid") return { outcome: outcomeOf(order), tranId: order.tranId };
+  // A Stripe order can never be changed by an SSLCommerz callback.
+  if (order.paymentStatus !== "unpaid" || order.gateway === "stripe") return { outcome: outcomeOf(order), tranId: order.tranId };
 
   // Callbacks can arrive out of order (e.g. a late "fail" after the IPN reported VALID). If SSLCommerz
   // has a successful payment for this tran_id, the buyer paid: settle instead of failing the order.
@@ -229,6 +107,7 @@ async function handleUnpaidCallback(body: Record<string, unknown>, kind: "FAILED
   }
 
   await recordUnpaidAttempt(order, kind, {
+    gateway: "sslcommerz",
     gatewayStatus: field(body.status, 40) || kind,
     reason: field(body.error) || (kind === "CANCELLED" ? "Cancelled by the buyer" : "Payment failed"),
     bankTranId: field(body.bank_tran_id, 100),
@@ -262,6 +141,7 @@ export const PaymentService = {
     const order = await findOrder(field(body.tran_id, 64));
     if (!order) return { outcome: "unknown" };
     if (order.paymentStatus !== "unpaid") return { outcome: outcomeOf(order), tranId: order.tranId }; // repeat
+    if (order.gateway === "stripe") return { outcome: outcomeOf(order), tranId: order.tranId }; // not ours
     const valId = field(body.val_id, 100);
     if (!valId) return { outcome: outcomeOf(order), tranId: order.tranId }; // nothing to validate
     return validateAndSettle(order, valId);
@@ -288,6 +168,7 @@ export const PaymentService = {
     const order = await Order.findOne({ tranId, buyerEmail }).lean<OrderSnapshot>();
     if (!order) throw ApiError.notFound("Order not found");
     if (order.paymentStatus !== "unpaid") return { outcome: outcomeOf(order), tranId };
+    if (order.gateway === "stripe") return StripePaymentService.reconcileOrder(order);
     if (!sslcommerz.isConfigured()) throw new ApiError(503, "PAYMENT_NOT_CONFIGURED", "Online payment is not set up yet.");
     let valId: string | null;
     try {

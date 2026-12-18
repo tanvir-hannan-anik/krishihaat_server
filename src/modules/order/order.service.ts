@@ -1,6 +1,8 @@
 import type { OrderStatus } from "../../constants/enums.js";
 import type { District } from "../../constants/districts.js";
+import { env } from "../../config/env.js";
 import { GatewayError, sslcommerz } from "../../lib/sslcommerz.js";
+import { activeGateway, StripeAmountError, stripeGateway } from "../../lib/stripe.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { generateTranId } from "../../utils/tranId.js";
 import { Batch } from "../batch/batch.model.js";
@@ -13,13 +15,15 @@ type Buyer = { name: string; email: string; phone?: string | null; district?: st
 
 export const OrderService = {
   /**
-   * Place a pre-order and open an SSLCommerz session.
+   * Place a pre-order and open a payment session with the active gateway (Stripe Checkout or SSLCommerz).
    * Server-decided: price, delivery charge and total (from the batch), buyer name/email (from the DB user),
    * tranId, status "pending", paymentStatus "unpaid". Stock is NOT reserved here: it is taken atomically
    * when the payment is validated (Challenge 4), so this check can be optimistic.
    */
   async create(buyer: Buyer, input: CreateOrderInput) {
-    if (!sslcommerz.isConfigured()) {
+    const gateway = activeGateway();
+    const configured = gateway === "stripe" ? stripeGateway.isConfigured() : sslcommerz.isConfigured();
+    if (!configured) {
       throw new ApiError(503, "PAYMENT_NOT_CONFIGURED", "Online payment is not set up yet, so orders cannot be placed right now.");
     }
 
@@ -56,10 +60,38 @@ export const OrderService = {
       pricePerKg: batch.pricePerKg,
       deliveryCharge: batch.deliveryCharge,
       tranId: generateTranId(),
+      gateway,
       // totalAmount is computed by the model; status pending / paymentStatus unpaid are defaults.
     });
 
+    const placed = (gatewayUrl: string) => ({
+      orderId: String(order._id),
+      tranId: order.tranId,
+      totalAmount: order.totalAmount!,
+      gateway,
+      gatewayUrl,
+      order: order.toObject(),
+    });
+    const gatewayName = gateway === "stripe" ? "Stripe" : "SSLCommerz";
+
     try {
+      if (gateway === "stripe") {
+        const tran = encodeURIComponent(order.tranId);
+        const { sessionId, url } = await stripeGateway.createCheckout({
+          tranId: order.tranId,
+          orderId: String(order._id),
+          totalAmount: order.totalAmount!,
+          productName: `${batch.cropName} (${input.quantityKg} kg)`,
+          description: `${batch.title}, ${batch.farmName}. Includes delivery to ${deliveryDistrict}.`,
+          customerEmail: buyer.email,
+          successUrl: `${env.SERVER_URL}/api/payments/stripe/success?tranId=${tran}`,
+          cancelUrl: `${env.SERVER_URL}/api/payments/stripe/cancel?tranId=${tran}`,
+        });
+        order.gatewaySessionId = sessionId;
+        await Order.updateOne({ _id: order._id }, { $set: { gatewaySessionId: sessionId } });
+        return placed(url);
+      }
+
       const { gatewayUrl } = await sslcommerz.initSession({
         tranId: order.tranId,
         totalAmount: order.totalAmount!,
@@ -68,13 +100,17 @@ export const OrderService = {
         customer: { name: buyer.name, email: buyer.email, phone: buyerPhone!, address: input.deliveryAddress, city: deliveryDistrict! },
         valueA: String(order._id),
       });
-      return { orderId: String(order._id), tranId: order.tranId, totalAmount: order.totalAmount!, gatewayUrl, order: order.toObject() };
+      return placed(gatewayUrl);
     } catch (err) {
+      if (err instanceof StripeAmountError) {
+        await Order.updateOne({ _id: order._id, status: "pending" }, { $set: { status: "failed" } });
+        throw new ApiError(400, "AMOUNT_OUT_OF_RANGE", "Stripe cannot charge this amount. Change the number of kg and try again.");
+      }
       if (!(err instanceof GatewayError)) throw err;
       // No session was opened, so nothing can be paid: close the order instead of leaving it pending.
       await Order.updateOne({ _id: order._id, status: "pending" }, { $set: { status: "failed" } });
       console.warn(`[payment] session init failed for ${order.tranId}: ${err.message}`);
-      throw new ApiError(502, "PAYMENT_GATEWAY_ERROR", "Could not start the payment with SSLCommerz. You were not charged; please try again.");
+      throw new ApiError(502, "PAYMENT_GATEWAY_ERROR", `Could not start the payment with ${gatewayName}. You were not charged; please try again.`);
     }
   },
 
