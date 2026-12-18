@@ -1,0 +1,104 @@
+# KrishiHaat Server: Database
+
+MongoDB (Atlas in production), one database (`DB_NAME`, default `krishihaat`), accessed through Mongoose 9.
+**Five application collections**, plus the ones BetterAuth manages itself.
+
+| # | Collection | Model (file) | Written by |
+|---|---|---|---|
+| 1 | `user` (= "users") | `User` (`modules/user/user.model.ts`) | BetterAuth (sign-up, update-user); the admin service writes `isVerified` only |
+| 2 | `crops` | `Crop` (`modules/crop/crop.model.ts`) | Admin |
+| 3 | `batches` | `Batch` (`modules/batch/batch.model.ts`) | Verified operator (owner) |
+| 4 | `orders` | `Order` (`modules/order/order.model.ts`) | Buyer (create); payment flow and batch status cascade |
+| 5 | `payments` | `Payment` (`modules/payment/payment.model.ts`) | SSLCommerz callback flow |
+| – | `session`, `account`, `verification`, `jwks` | none (BetterAuth) | BetterAuth. **Not counted** in the 5 |
+
+## Relationships
+```
+crops 1 ──< batches            batches.cropId        (ObjectId ref "Crop")
+users(operator) 1 ──< batches  batches.operatorEmail
+batches 1 ──< orders           orders.batchId        (ObjectId ref "Batch")
+users(buyer) 1 ──< orders      orders.buyerEmail
+orders 1 ──< payments          payments.orderId (ref "Order") + payments.tranId
+batches 1 ──< payments         payments.batchId (ref "Batch")
+```
+Email links follow the assignment. Emails are stored lower-cased on every model. Snapshot fields (cropName, farmName, buyer info, prices, image) are copied at creation and are **not** re-synced, so history stays accurate.
+
+## Field rules beyond the spec
+| Model | Field | Rule |
+|---|---|---|
+| all | `createdAt`, `updatedAt` | Mongoose timestamps (BetterAuth maintains the same fields on `user`) |
+| User | `role` | `user` \| `operator` \| `admin`, default `user` |
+| User | `isVerified` | default `false` |
+| User | `district` | one of the 64 districts (`constants/districts.ts`) |
+| Crop | `name` | required, unique **case-insensitive** (collation index) |
+| Crop | `category` | `Fruit`, `Vegetable`, `Rice & Grain`, `Fish`, `Honey & Dairy`, `Spice` |
+| Crop/Batch | `image` | required http(s) URL |
+| Batch | kg and money fields | **whole numbers**; `totalKg ≥ 1`, `pricePerKg ≥ 1`, `minOrderKg ≥ 1`, `deliveryCharge ≥ 0` |
+| Batch | `availableKg` | forced to `totalKg` on create; `0 ≤ availableKg ≤ totalKg`; `minOrderKg ≤ totalKg` |
+| Batch | `harvestDate` | calendar day stored as UTC midnight; see "Dates" |
+| Batch | virtuals | `soldKg = totalKg − availableKg`, `isSoldOut` (in JSON output) |
+| Order | `totalAmount` | **always recomputed** in `pre("validate")` = `quantityKg × pricePerKg + deliveryCharge`; a client value is overwritten |
+| Order | `quantityKg` | whole number ≥ 1 (the min/available checks are in `order.rules.ts`) |
+| Order | `buyerPhone` | Bangladeshi mobile `01XXXXXXXXX` (optional `+88`) |
+| Order | `tranId` | required, **unique** |
+| Payment | `valId` | required when `status = "VALID"` |
+| Payment | `currency` | `BDT` only |
+
+## Indexes
+| Collection | Index | Serves |
+|---|---|---|
+| user | `email` unique | **created by the BetterAuth adapter**, intentionally not declared in Mongoose |
+| user | `{role, createdAt}`, `{role, isVerified}` | admin users filter, pending-operator count |
+| crops | `uniq_crop_name_ci` `{name}` unique, collation en/2 | unique names |
+| crops | `{isActive, category}` | active-crop dropdown |
+| batches | `{status, createdAt}`, `{status, pricePerKg}`, `{status, harvestDate}`, `{status, category, district}` | public list: newest/price/harvest sort, filters (Challenges 1 and 3) |
+| batches | `{operatorEmail, createdAt}` | My Batches, operator stats |
+| batches | `{cropId}` | crop-in-use check |
+| orders | `uniq_order_tran_id` `{tranId}` unique | payment callback lookup |
+| orders | `{buyerEmail, createdAt}`, `{buyerEmail, status}` | My Orders + filter, buyer stats |
+| orders | `{batchId, status}` | buyer list, status cascade, delete guard |
+| orders | `{operatorEmail, status}` | operator stats |
+| payments | `uniq_valid_payment_per_tran` `{tranId}` unique **partial** (`status: "VALID"`) | idempotent settlement: one VALID per tranId |
+| payments | `{orderId, createdAt}`, `{buyerEmail, createdAt}`, `{operatorEmail, status}`, `{status, createdAt}` | history, revenue, admin transactions |
+
+**Building indexes:**
+- Development: `autoIndex` is on.
+- Production: `autoIndex` is off. Run `npm run db:check` once against the production URI after any schema change. It uses `createIndexes()` and **never drops** indexes.
+- Never use `syncIndexes()`: it would drop BetterAuth's email index on `user`.
+
+## Business-rule enforcement map
+| Rule | Where |
+|---|---|
+| Only verified operators create batches; crop must be active | `batch.rules.assertCanCreateBatch` (service, Segment 8) + `requireVerifiedOperator` middleware (Segment 5) |
+| Batch starts with `availableKg = totalKg` | `Batch` `pre("validate")` |
+| Order only from an open batch before its harvest day, not sold out | `order.rules.assertBatchOrderable` |
+| Quantity: whole, ≥ min, ≤ available | `order.rules.assertValidQuantity` + model `wholeNumber` |
+| Server computes `totalAmount` | `Order` `pre("validate")` via `order.rules.computeTotalAmount` |
+| Stock decreases only after a validated payment, never below 0 | payment settlement (Segment 11): `Batch.findOneAndUpdate({ _id, status:"open", availableKg:{ $gte: qty } }, { $inc:{ availableKg: -qty } }, { returnDocument:"after" })` + partial unique VALID index |
+| Crop used by a batch can't be deleted | `Crop` query middleware on `deleteOne`/`deleteMany`/`findOneAndDelete` → 409 `CROP_IN_USE` |
+| Batch with confirmed/dispatched/delivered orders can't be deleted | `Batch` query middleware → 409 `BATCH_HAS_ORDERS` |
+| Operators can't modify others' batches | `batch.rules.assertOwner` + services filter by `operatorEmail` from the token |
+| Edit only while open; `totalKg ≥ sold` | `batch.rules.assertEditable`, `batch.rules.nextAvailableKg` |
+| Status machine + order cascade | `batch.rules.BATCH_TRANSITIONS` / `assertTransition` |
+
+> Mongoose 9 note: `{ new: true }` is deprecated (it logs a warning). Use `{ returnDocument: "after" }`, which is equivalent to the spec's Challenge 4 snippet.
+> Update queries don't run cross-field validators. Services must pass `{ runValidators: true }` and use the rule helpers for cross-field checks.
+
+## Dates
+- `harvestDate` is a calendar day stored as `YYYY-MM-DDT00:00:00.000Z` (`utils/dates.toHarvestDate`).
+- "Today" is the calendar day in **Asia/Dhaka**.
+- A batch is orderable while `today < harvestDay`; orders close **on** the harvest date, as the spec says.
+- A new batch's harvest date must be after today.
+
+## Money and units
+All amounts are **whole BDT** and all quantities are **whole kg**. That keeps SSLCommerz amount checks exact and avoids floating-point errors.
+
+## Verified (Segment 3)
+45 checks passed against a real MongoDB 1-node replica set:
+- every validator above;
+- the case-insensitive unique crop name, unique tranId and the partial unique VALID index;
+- both delete guards;
+- server-side `totalAmount`;
+- the Dhaka harvest-day cut-off;
+- the status machine;
+- a 10-buyer race on the atomic decrement (100 kg, 30 kg each → 3 succeed, 10 kg left).
