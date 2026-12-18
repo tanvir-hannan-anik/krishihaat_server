@@ -47,6 +47,11 @@ export const publicBatchListQuery = z.object({
 });
 export type PublicBatchListQuery = z.infer<typeof publicBatchListQuery>;
 
+/** PATCH /batches/:id/status. "open" is never a target; which moves are legal is decided by BATCH_TRANSITIONS. */
+export const batchStatusBody = z.strictObject({
+  status: z.enum(["dispatched", "delivered", "cancelled"], { error: 'Status must be "dispatched", "delivered" or "cancelled"' }),
+});
+
 /** GET /batches/mine and GET /admin/batches. */
 export const batchStatusQuery = z.object({
   status: z.enum(BATCH_STATUS).optional(),

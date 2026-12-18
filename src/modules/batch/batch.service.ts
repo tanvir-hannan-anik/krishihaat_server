@@ -1,15 +1,18 @@
 import type { Types } from "mongoose";
-import { COMMITTED_ORDER_STATUSES, type BatchStatus } from "../../constants/enums.js";
+import { BATCH_STATUS, type BatchStatus } from "../../constants/enums.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { toHarvestDate } from "../../utils/dates.js";
 import { escapeRegex } from "../../utils/escapeRegex.js";
+import { inTransaction } from "../../utils/transaction.js";
 import { Crop } from "../crop/crop.model.js";
 import { Order } from "../order/order.model.js";
+import { SalesStats } from "../payment/payment.stats.js";
 import { Batch } from "./batch.model.js";
 import {
   assertCanCreateBatch,
   assertEditable,
   assertFutureHarvestDate,
+  assertTransition,
   nextAvailableKg,
   orderability,
 } from "./batch.rules.js";
@@ -97,7 +100,8 @@ export const BatchService = {
   /** Admin view: every batch, any owner. */
   async listAll(status?: BatchStatus) {
     const batches = await Batch.find(status ? { status } : {}).sort({ createdAt: -1 }).lean();
-    return batches.map(withSoldKg);
+    const now = new Date();
+    return batches.map((b) => toPublic(b, now)); // + soldKg, isSoldOut, isOrderable (operatorEmail kept for admins)
   },
 
   /**
@@ -181,7 +185,7 @@ export const BatchService = {
 
   /**
    * Delete an own batch. The model's delete hook refuses (409 BATCH_HAS_ORDERS) while any
-   * confirmed / dispatched / delivered order references it.
+   * paid or refund-pending order references it.
    */
   async remove(id: string, operatorEmail: string) {
     const deleted = await Batch.findOneAndDelete({ _id: id, operatorEmail }).lean();
@@ -200,22 +204,93 @@ export const BatchService = {
     return batch;
   },
 
-  /** Buyer list + summary for one batch the caller owns (ownership already checked by the guard). */
-  async ordersForOwnedBatch(batch: { _id: unknown; totalKg: number; availableKg?: number | null }) {
-    const orders = await Order.find({ batchId: batch._id as Types.ObjectId, status: { $nin: ["pending", "failed"] } })
-      .select("buyerName buyerEmail buyerPhone deliveryDistrict deliveryAddress quantityKg totalAmount status paymentStatus tranId createdAt")
-      .sort({ createdAt: -1 })
-      .lean();
-    const committed = orders.filter((o) => (COMMITTED_ORDER_STATUSES as readonly string[]).includes(o.status ?? ""));
-    const kgLeft = batch.availableKg ?? 0;
+  /**
+   * GET /batches/:id/orders: the buyer list of an OWN batch (requireBatchOwner ran first).
+   * Lists every order that was paid: paid ones and refund_pending ones (paid, but sold out or batch cancelled).
+   * Totals come from the sales aggregation (VALID payments whose order is still paid, ADR-042).
+   */
+  async ordersForOwnedBatch(batch: { _id: unknown; status: string; totalKg: number; availableKg?: number | null }) {
+    const batchId = batch._id as Types.ObjectId;
+    const [orders, sales] = await Promise.all([
+      Order.find({ batchId, paymentStatus: { $in: ["paid", "refund_pending"] } })
+        .select("buyerName buyerEmail buyerPhone deliveryDistrict deliveryAddress quantityKg totalAmount status paymentStatus tranId createdAt")
+        .sort({ createdAt: -1 })
+        .lean(),
+      SalesStats.forBatch(batchId),
+    ]);
     return {
       summary: {
-        totalOrders: committed.length,
-        kgSold: batch.totalKg - kgLeft,
-        kgLeft,
-        revenue: committed.reduce((sum, o) => sum + (o.totalAmount ?? 0), 0),
+        batchStatus: batch.status,
+        totalOrders: sales.paidOrders,
+        kgSold: sales.kgSold,
+        kgRemaining: batch.availableKg ?? 0,
+        revenue: sales.revenue,
+        refundPendingOrders: sales.refundPendingOrders,
+        refundPendingAmount: sales.refundPendingAmount,
       },
       orders,
+    };
+  },
+
+  /**
+   * PATCH /batches/:id/status (owner, verified). One transaction:
+   *  1. the batch moves only if it is STILL in the status we validated (conditional update);
+   *  2. its orders follow (BATCH_TRANSITIONS cascade): dispatched ← confirmed, delivered ← dispatched,
+   *     cancelled + refund_pending ← confirmed, cancelled ← pending (never paid).
+   * Payment records are never touched: a refund is only marked pending, never claimed as done.
+   * Racing a payment settlement is safe: both write the batch document, so one transaction retries; a payment
+   * that lands after dispatch/cancel finds the batch not open and becomes refund_pending.
+   */
+  async changeStatus(id: string, operatorEmail: string, to: BatchStatus) {
+    const current = await Batch.findOne({ _id: id, operatorEmail }).select("status").lean();
+    if (!current) throw ApiError.notFound("Batch not found");
+    const from = current.status as BatchStatus;
+    const cascade = assertTransition(from, to);
+
+    return inTransaction(async (session) => {
+      const batch = await Batch.findOneAndUpdate(
+        { _id: id, operatorEmail, status: from },
+        { $set: { status: to } },
+        { session, returnDocument: "after" },
+      ).lean();
+      if (!batch) {
+        throw ApiError.conflict("INVALID_STATUS_TRANSITION", "This batch's status changed in the meantime. Reload and try again.");
+      }
+      const orders: { from: string[]; to: string; paymentStatus?: string; count: number }[] = [];
+      for (const step of cascade) {
+        const res = await Order.updateMany(
+          { batchId: batch._id, status: { $in: step.from } },
+          { $set: step.to },
+          { session },
+        );
+        orders.push({ from: step.from, to: step.to.status, ...(step.to.paymentStatus ? { paymentStatus: step.to.paymentStatus } : {}), count: res.modifiedCount });
+      }
+      return { batch: withSoldKg(batch), from, to, orders };
+    });
+  },
+
+  /**
+   * GET /operator/stats: the caller's own figures (email from the verified token).
+   * Batch counts: $match + $group on batches. Sales: VALID payments on the operator's batches ($lookup), ADR-042.
+   */
+  async operatorStats(operatorEmail: string) {
+    const [statusRows, sales] = await Promise.all([
+      Batch.aggregate<{ _id: BatchStatus; count: number }>([
+        { $match: { operatorEmail } },
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
+      SalesStats.forOperator(operatorEmail),
+    ]);
+    const batchesByStatus = Object.fromEntries(BATCH_STATUS.map((s) => [s, statusRows.find((r) => r._id === s)?.count ?? 0])) as Record<BatchStatus, number>;
+    return {
+      totalBatches: statusRows.reduce((sum, r) => sum + r.count, 0),
+      openBatches: batchesByStatus.open,
+      totalKgSold: sales.kgSold,
+      totalRevenue: sales.revenue,
+      paidOrders: sales.paidOrders,
+      refundPendingOrders: sales.refundPendingOrders,
+      refundPendingAmount: sales.refundPendingAmount,
+      batchesByStatus,
     };
   },
 };

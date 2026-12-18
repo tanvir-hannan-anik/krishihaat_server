@@ -42,6 +42,22 @@ export const BatchController = {
     sendResponse(res, { message: "Batch deleted" });
   }) satisfies RequestHandler,
 
+  changeStatus: (async (req, res) => {
+    const result = await BatchService.changeStatus(String(req.params.id), req.dbUser!.email, req.body.status);
+    const moved = result.orders.reduce((n, o) => n + o.count, 0);
+    const refunds = result.orders.find((o) => o.paymentStatus === "refund_pending")?.count ?? 0;
+    const message =
+      result.to === "cancelled"
+        ? `Batch cancelled. ${refunds} paid order(s) are now refund pending; process the refunds in the SSLCommerz merchant panel.`
+        : `Batch marked ${result.to}. ${moved} order(s) updated.`;
+    sendResponse(res, { message, data: result });
+  }) satisfies RequestHandler,
+
+  operatorStats: (async (req, res) => {
+    const stats = await BatchService.operatorStats(req.dbUser!.email);
+    sendResponse(res, { message: "Operator statistics retrieved", data: stats });
+  }) satisfies RequestHandler,
+
   ordersOfOwnedBatch: (async (req, res) => {
     const data = await BatchService.ordersForOwnedBatch(req.ownedBatch!);
     sendResponse(res, { message: "Batch orders retrieved", data });
