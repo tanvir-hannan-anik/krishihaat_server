@@ -4,18 +4,46 @@ import { DISTRICTS } from "../../constants/districts.js";
 import { objectId } from "../../middlewares/objectIdParam.js";
 
 /* ── Public listing (Challenges 1 + 3) ─────────────────────────────────────── */
+/** The ONLY sort keys the catalogue accepts; each maps to a fixed sort spec in batch.service (never a client field name). */
 export const BATCH_SORTS = ["newest", "price-asc", "price-desc", "harvest-asc"] as const;
 export type BatchSort = (typeof BATCH_SORTS)[number];
 
-/** GET /batches: open batches; search, filter, sort and server pagination. */
+export const BATCH_PAGE_DEFAULT_LIMIT = 9;
+export const BATCH_PAGE_MAX_LIMIT = 24;
+/** Deep pages are never useful in a harvest catalogue; capping them keeps skip() bounded. */
+export const BATCH_PAGE_MAX = 1000;
+
+/** A repeated key (?sort=a&sort=b) arrives as an array: use the first value. "" means "not set". */
+const firstValue = (v: unknown) => {
+  const one = Array.isArray(v) ? v[0] : v;
+  return typeof one === "string" && one.trim() === "" ? undefined : one;
+};
+
+/**
+ * page / limit come from user-editable URLs, so bad values fall back instead of failing the page:
+ * not a number or < 1 → the default; decimals are floored; too large → clamped to the maximum.
+ */
+const lenientInt = (fallback: number, max: number) =>
+  z.preprocess((v) => {
+    const n = Number(firstValue(v));
+    return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), max) : fallback;
+  }, z.number().int());
+
+/** Unknown category / district values are a 400 naming the bad value (whitelist, never passed through). */
+const unknownValue = (label: string) => ({ error: (iss: { input?: unknown }) => `Unknown ${label} "${String(iss.input)}"` });
+
+/**
+ * GET /batches: open batches; search, filter, sort and server pagination.
+ * Unknown keys (e.g. ?status=cancelled, ?operatorEmail=…) are dropped, so they can never reach the query.
+ */
 export const publicBatchListQuery = z.object({
-  search: z.string().trim().max(80).optional().transform((v) => v || undefined),
-  category: z.enum(CROP_CATEGORIES).optional(),
-  district: z.enum(DISTRICTS).optional(),
-  sort: z.enum(BATCH_SORTS).default("newest"),
-  available: z.enum(["true", "false"]).optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(24).default(9),
+  search: z.preprocess(firstValue, z.string().trim().max(80, "Search must be 80 characters or fewer").optional()),
+  category: z.preprocess(firstValue, z.enum(CROP_CATEGORIES, unknownValue("category")).optional()),
+  district: z.preprocess(firstValue, z.enum(DISTRICTS, unknownValue("district")).optional()),
+  sort: z.preprocess(firstValue, z.enum(BATCH_SORTS, { error: `Sort must be one of: ${BATCH_SORTS.join(", ")}` }).default("newest")),
+  available: z.preprocess(firstValue, z.enum(["true", "false"], { error: 'available must be "true" or "false"' }).optional()),
+  page: lenientInt(1, BATCH_PAGE_MAX),
+  limit: lenientInt(BATCH_PAGE_DEFAULT_LIMIT, BATCH_PAGE_MAX_LIMIT),
 });
 export type PublicBatchListQuery = z.infer<typeof publicBatchListQuery>;
 
