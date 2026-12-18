@@ -100,7 +100,7 @@ because settlement only requires `paymentStatus: "unpaid"`.
 | Gateway unreachable during validation | pending (unchanged) | unpaid | – | – |
 | Session could not be created | failed | unpaid | – (no gateway transaction) | – |
 
-Refunds for `refund_pending` are made by the admin in the SSLCommerz merchant panel (out of scope for the API).
+An operator cancelling an open batch moves its confirmed orders to cancelled / `refund_pending` too (ADR-043); payment records stay VALID. Refunds for `refund_pending` are made by the admin in the SSLCommerz merchant panel (out of scope for the API). Revenue figures exclude refund-pending money (ADR-042).
 
 ## 5. Reliability guarantees (tested)
 

@@ -51,10 +51,10 @@ The client calls these through its own origin (Next rewrite). They are not wrapp
 | GET | `/batches/mine` | 🔑🧑‍🌾 (verification not required) | The operator's batches + `soldKg`; `?status=` |
 | POST | `/batches` | 🔑🧑‍🌾✅ **(spec)** | Body: `cropId`, `title` (5–120), `description` (10–2000), `image`, `district`, `harvestDate` (`YYYY-MM-DD`, after today in Bangladesh), `totalKg`/`minOrderKg` (whole ≥ 1, min ≤ total), `pricePerKg` (whole ≥ 1), `deliveryCharge` (whole ≥ 0) → **201**. `cropName`/`category` from the crop, `operatorName`/`operatorEmail`/`farmName` from the DB user, `availableKg = totalKg`, `status = open`; sending any of these → 400. Missing crop → 404; inactive → 409 `CROP_INACTIVE` |
 | PATCH | `/batches/:id` | 🔑🧑‍🌾✅🔒 **(spec)** | Any subset of the create fields except `cropId`. Owner only; `open` only (else 409 `BATCH_NOT_EDITABLE`); `totalKg ≥ soldKg` (else 409 `TOTAL_BELOW_SOLD`); `availableKg = totalKg − soldKg` recomputed in the same atomic write |
-| DELETE | `/batches/:id` | 🔑🧑‍🌾✅🔒 **(spec)** | Owner; 409 `BATCH_HAS_ORDERS` if any confirmed/dispatched/delivered order exists (pending/failed orders don't block) |
-| PATCH | `/batches/:id/status` | 🔑🧑‍🌾✅🔒 **(spec)** ⏳ | `{ status: "dispatched" \| "delivered" \| "cancelled" }`; state machine + order cascade |
-| GET | `/batches/:id/orders` | 🔑🧑‍🌾✅🔒 **(spec)** | Owner only; `data: { summary: { totalOrders, kgSold, kgLeft, revenue }, orders: Order[] }` |
-| GET | `/operator/stats` | 🔑🧑‍🌾✅ **(spec)** ⏳ | Aggregation: totalBatches, openBatches, totalKgSold, totalRevenue |
+| DELETE | `/batches/:id` | 🔑🧑‍🌾✅🔒 **(spec)** | Owner; 409 `BATCH_HAS_ORDERS` if any confirmed/dispatched/delivered or `refund_pending` order exists (pending/failed/unpaid-cancelled orders don't block; ADR-045) |
+| PATCH | `/batches/:id/status` | 🔑🧑‍🌾✅🔒 **(spec)** | Strict body `{ status: "dispatched" \| "delivered" \| "cancelled" }` (`open`, other values or extra fields → 400). Allowed: open → dispatched, open → cancelled, dispatched → delivered; anything else (delivered/cancelled are final) → 409 `INVALID_STATUS_TRANSITION`. One transaction: conditional batch update (owner + current status; a concurrent change → 409) + order cascade: **dispatched** confirmed → dispatched; **delivered** dispatched → delivered; **cancelled** confirmed → cancelled + `refund_pending`, pending → cancelled (unpaid). Payment records are never changed; nothing is marked refunded (ADR-043). → `data: { batch, from, to, orders: [{ from, to, paymentStatus?, count }] }` |
+| GET | `/batches/:id/orders` | 🔑🧑‍🌾✅🔒 **(spec)** | Owner only (another operator's batch → 403, missing → 404). Buyer list = orders that took money (`paid` and `refund_pending`), newest first: buyerName, buyerEmail, buyerPhone, deliveryDistrict, deliveryAddress, quantityKg, totalAmount, status, paymentStatus, tranId, createdAt. → `data: { summary: { batchStatus, totalOrders, kgSold, kgRemaining, revenue, refundPendingOrders, refundPendingAmount }, orders }`. Totals from the sales aggregation (ADR-042) |
+| GET | `/operator/stats` | 🔑🧑‍🌾✅ **(spec)** | Aggregations scoped to the token's operator: `totalBatches`, `openBatches`, `totalKgSold`, `totalRevenue` (spec figures) + `paidOrders`, `refundPendingOrders`, `refundPendingAmount`, `batchesByStatus`. Revenue = VALID payments on batches the operator owns (proven by `$lookup` on the batch) whose order is still paid (ADR-042) |
 
 ## Orders (`modules/order`)
 | Method | Path | Guard | Notes |
@@ -78,12 +78,12 @@ The client calls these through its own origin (Next rewrite). They are not wrapp
 ## Admin (`modules/admin`)
 | Method | Path | Guard | Notes |
 |---|---|---|---|
-| GET | `/admin/stats` | 🔑🛡️ **(spec)** ⏳ | totalUsers, totalOperators, pendingOperators, totalBatches, totalRevenue, chart series |
-| GET | `/admin/users` | 🔑🛡️ **(spec)** | `?role=` |
+| GET | `/admin/stats` | 🔑🛡️ **(spec)** | `totalUsers`, `totalOperators`, `pendingOperators` (waiting for verification), `totalBatches`, `totalRevenue` (spec figures) + `totalBuyers`, `totalAdmins`, `batchesByStatus`, `totalKgSold`, `paidOrders`, `refundPendingOrders`, `refundPendingAmount`, `charts: { revenueByCategory: [{ category, revenue, kgSold, orders }] (all 6, zero-filled), ordersPerMonth: [{ month: "YYYY-MM", orders, kgSold, revenue }] (last 12 months in Bangladesh time, oldest first) }` (ADR-044) |
+| GET | `/admin/users` | 🔑🛡️ **(spec)** | Newest first; `?role=user\|operator\|admin`, `?verified=true\|false` (unknown values → 400). `role=operator&verified=false` = waiting for verification. `meta.total` |
 | PATCH | `/admin/users/:id/verify` | 🔑🛡️ **(spec)** | Strict body `{ isVerified: boolean }` (any other field → 400); non-operator target → 400; unknown id → 404. Never changes `role` |
 | GET | `/admin/crops` | 🔑🛡️ | Every crop incl. inactive + `batchCount` (delete vs deactivate). `?status=active\|inactive`, `?category=` |
-| GET | `/admin/batches` | 🔑🛡️ **(spec)** | `?status=`; includes soldKg |
-| GET | `/admin/payments` | 🔑🛡️ **(spec)** | `?status=`; `meta.totalValidRevenue` |
+| GET | `/admin/batches` | 🔑🛡️ **(spec)** | Read-only. Every batch with operator, crop, harvest, stock and status fields + `soldKg`, `isSoldOut`, `isOrderable`; `?status=` (unknown → 400); `meta.total` |
+| GET | `/admin/payments` | 🔑🛡️ **(spec)** | `?status=`. `meta: { total, totalValidRevenue (every VALID payment, gross), revenue (net, ADR-042), refundPendingAmount, refundPendingOrders }` |
 
 ## AI (`modules/ai`)
 | Method | Path | Guard | Notes |

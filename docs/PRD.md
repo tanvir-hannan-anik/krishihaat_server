@@ -34,7 +34,7 @@ KrishiHaat lets verified farmer groups (**Operators**) sell an upcoming harvest 
 - R3 `quantityKg`: integer, ≥ minOrderKg, ≤ availableKg.
 - R4 `totalAmount` is computed on the server only.
 - R5 `availableKg` decreases only after a validated payment, through an atomic conditional update; it never goes below 0 (Challenge 4).
-- R6 Edit only while `open`; `totalKg ≥ soldKg`. Delete only with no confirmed orders.
+- R6 Edit only while `open`; `totalKg ≥ soldKg`. Delete only with no paid or refund-pending orders (ADR-045).
 - R7 A crop in use can't be deleted (only deactivated).
 - R8 Ownership: buyers see their own orders and payments; operators see their own batches and those batches' orders. Scope always comes from the token email.
 - R9 Status machine and cascade (ARCHITECTURE §7.1).

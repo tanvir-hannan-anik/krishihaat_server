@@ -96,10 +96,11 @@ Why it was slow: every sort ends with `_id` (stable paging), and no index contai
 | Server computes `totalAmount` | `Order` `pre("validate")` via `order.rules.computeTotalAmount` |
 | Stock decreases only after a validated payment, never below 0 | payment settlement (`payment.service.ts`, Segment 8; see PAYMENTS.md): `Batch.findOneAndUpdate({ _id, status:"open", availableKg:{ $gte: qty } }, { $inc:{ availableKg: -qty } }, { returnDocument:"after" })` + partial unique VALID index |
 | Crop used by a batch can't be deleted | `Crop` query middleware on `deleteOne`/`deleteMany`/`findOneAndDelete` → 409 `CROP_IN_USE` |
-| Batch with confirmed/dispatched/delivered orders can't be deleted | `Batch` query middleware → 409 `BATCH_HAS_ORDERS` |
+| Batch that took money can't be deleted (confirmed/dispatched/delivered orders, or refund_pending orders) | `Batch` query middleware → 409 `BATCH_HAS_ORDERS` (ADR-045) |
 | Operators can't modify others' batches | `batch.rules.assertOwner` + services filter by `operatorEmail` from the token |
 | Edit only while open; `totalKg ≥ sold` | `BatchService.update`: one conditional pipeline update (filter: owner + `open` + `$expr` sold/min checks; `availableKg = total − sold` computed in the DB; client values wrapped in `$literal`). On no match the rules `assertEditable` / `nextAvailableKg` report why |
-| Status machine + order cascade | `batch.rules.BATCH_TRANSITIONS` / `assertTransition` |
+| Status machine + order cascade | `batch.rules.BATCH_TRANSITIONS` / `assertTransition`; `BatchService.changeStatus` runs the conditional batch update (owner + current status) and the `Order.updateMany` cascade in one transaction (`utils/transaction.inTransaction`, ADR-043) |
+| Revenue = VALID payments whose order is still paid | `payment/payment.stats.ts` (`SalesStats`) aggregation pipelines; operator figures prove ownership with a `$lookup` on the batch (ADR-042) |
 
 > Mongoose 9 note: `{ new: true }` is deprecated (it logs a warning). Use `{ returnDocument: "after" }`, which is equivalent to the spec's Challenge 4 snippet.
 > Update queries don't run cross-field validators. Services must pass `{ runValidators: true }` and use the rule helpers for cross-field checks.

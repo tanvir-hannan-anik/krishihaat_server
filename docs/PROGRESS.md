@@ -2,7 +2,7 @@
 
 Update at the end of every segment: what changed, commits made, what is next. The master requirement checklist lives at the workspace root (`../REQUIREMENTS-CHECKLIST.md`) and is not committed.
 
-**Meaningful commits: 35 / 12** (Segments 2–8; Segment 8 committed 2026-12-18)
+**Meaningful commits: 41 / 12** (Segments 2–9; Segment 9 committed 2026-12-18)
 
 | Segment | Date | Scope | Server outcome | Commits |
 |---|---|---|---|---|
@@ -16,6 +16,7 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 | 6 | 2026-12-18 | Crop + core batch APIs | Crop CRUD (strict zod bodies, case-insensitive duplicate check, activate/deactivate, in-use delete guard), public active-only crop reads, `GET /admin/crops` with `batchCount`; batch create (crop + operator data from the DB, future harvest date, whole positive numbers), public list with search/filter/sort/pagination (Challenges 1 + 3), atomic owner/open-only update with `totalKg ≥ sold` and recomputed `availableKg`, delete guarded by paid orders. Postman collection + README. **Verified:** typecheck, build, 110-check endpoint suite, Segment 5 authz suite still 82/82, Postman collection via Newman 27 requests / 28 assertions / 0 failed | 3 |
 | 7 | 2026-12-18 | Batch discovery | `GET /batches` returns `{ batches, total, page, limit, totalPages, hasNextPage, hasPrevPage, query }` (ADR-031). Search (title or crop name) + category + district + 4 whitelisted sorts + paging, all in MongoDB. `page`/`limit` lenient, whitelists 400, empty params = unset, unknown keys dropped (ADR-032). Indexes rebuilt Equality → Sort with the `_id` tiebreak: page reads went from 10,001 keys + in-memory sort to 18 keys (explain, DATABASE.md); count skipped when the page proves the total (ADR-033). `isSoldOut` / `isOrderable` on public batches; `available=true` uses the same rule (ADR-034). `db:check` reports stale indexes, `--drop-stale` drops them (ADR-035). Tests: 56 discovery checks against an in-memory oracle, Segment 6 suite 110/110 and authz 82/82 re-run, Newman 38 requests / 80 assertions / 0 failed | 5 |
 | 8 | 2026-12-18 | Orders + SSLCommerz | `POST /orders` (strict body, server pricing + buyer identity, ৳10–৳500k, pending/unpaid, unguessable tranId, session init; 503 without credentials). Own SSLCommerz client (init, Validation API, query by tran_id; timeouts). Success/fail/cancel/IPN callbacks: Validation API decides; one transaction = VALID payment + atomic `$inc` (Challenge 4) + order change; sold out → cancelled/refund_pending with the VALID payment kept; idempotent (partial unique index + unpaid/pending conditions); network failure changes nothing; `verify-payment` recovery. Payment records keep bank tran id, card, gateway status, reason. Production requires https `SERVER_URL`. ADR-036–041, docs/PAYMENTS.md. Tests: 81 checks × 3 runs against a fake gateway at the fetch boundary (incl. 30-buyer race, 20-callback storm), Segment 5–7 suites re-run (82/110/56), Newman 49 requests / 94 assertions / 0 failed | 5 |
+| 9 | 2026-12-18 | Operator + admin workflows, analytics | `PATCH /batches/:id/status`: open → dispatched/cancelled, dispatched → delivered; owner + verified only; one transaction (conditional batch update + order cascade; cancel → confirmed orders cancelled/refund_pending, pending cancelled; payments untouched, nothing marked refunded; ADR-043). `GET /batches/:id/orders` buyer list + summary. `GET /operator/stats`, `GET /admin/stats` (+ revenue-by-category and orders-per-month charts, ADR-044), admin users `role`/`verified` filters, admin batches, payment totals: all from aggregation pipelines with one revenue rule (VALID + order still paid, ADR-042). Shared `utils/transaction`. Fix: a batch with refund-pending orders can no longer be deleted (ADR-045). Tests: 65 workflow checks (guards, every transition, cascades, concurrent changes vs. payments, cross-operator, verify/unverify, aggregation figures vs. independent sums, index use), Segment 5–8 suites re-run (82/110/56/81), Newman 82 requests / 153 assertions / 0 failed | 6 |
 
 ## Suggested commits for Segments 2–3 (on approval)
 1. `docs: add architecture, API contract, PRD and project context`
@@ -63,14 +64,22 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 34. `feat(order): place pre-orders with server pricing and an SSLCommerz session`
 35. `docs: document the payment flow, trust model, sandbox setup and ADRs 036-041`
 
+## Segment 9 commits
+36. `refactor(core): share one MongoDB transaction helper`
+37. `feat(payment): add sales aggregations with a single revenue rule`
+38. `fix(batch): keep batches with refund-pending orders from being deleted`
+39. `feat(batch): add the status lifecycle with order cascade, buyer list and operator stats`
+40. `feat(admin): add platform stats with chart datasets, user filters and payment totals`
+41. `docs: document operator and admin workflows, analytics and ADRs 042-045`
+
 ## Owner action: SSLCommerz sandbox (pending, site unreachable on 2026-12-18)
 - Follow docs/PAYMENTS.md §1: register a sandbox store, put `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` in `.env`, restart, pay once with a test card (§1 "Testing a sandbox transaction").
 
 ## Owner action after deploying Segment 7
 - Against the production URI: `npm run db:check` (builds the 7 new batch indexes), check that it lists the 4 old ones as stale, then `npm run db:check -- --drop-stale`.
 
-## Next (Segment 9)
-- Per the plan: batch status changes (`PATCH /batches/:id/status` + order cascade, B10–B13) and operator/buyer/admin stats.
+## Next (Segment 10)
+- Per the plan: the next segment in the plan (client data layer / remaining buyer endpoints such as `GET /orders/my/stats`).
 - Open decision A1 (retry payment on a failed order with a new tranId) is still open; today a failed order stays failed and the buyer places a new order.
 - Known dev-only issue: on a brand-new database, the first BetterAuth sign-up can fail with a MongoDB `WriteConflict` ("catalog changes") while Mongoose autoIndex builds the `user` indexes. Production is unaffected (autoIndex off; run `npm run db:check` once before the first sign-up). Fix candidate: `connectDB` awaits model `init()` outside production.
 - Owner: register the Google redirect URI (AUTH-SETUP.md §2) and try Google sign-in in a browser.
