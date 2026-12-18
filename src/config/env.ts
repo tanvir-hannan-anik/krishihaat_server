@@ -42,6 +42,16 @@ const envSchema = z.object({
     .default("false")
     .transform((v) => v === "true"),
 
+  // Stripe Checkout (test mode with sk_test_…). Optional: without STRIPE_SECRET_KEY the Stripe gateway is off.
+  // STRIPE_WEBHOOK_SECRET (whsec_…) enables POST /api/payments/stripe/webhook; the redirect flow works without it.
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  // Not used by the server (Stripe Checkout needs no key in the browser); accepted so an existing .env stays valid.
+  STRIPE_PUBLISHABLE_KEY: z.string().optional(),
+  // Which gateway NEW orders use. Empty → "stripe" when STRIPE_SECRET_KEY is set, otherwise "sslcommerz".
+  // Existing orders always settle through the gateway they were opened with. See docs/PAYMENTS.md.
+  PAYMENT_PROVIDER: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["sslcommerz", "stripe"]).optional()),
+
   // Google Gemini (server only). Optional: without a key POST /api/ai/assistant answers 503 AI_UNAVAILABLE.
   // GEMINI_MODEL empty → "gemini-2.5-flash", with fallbacks on overload/quota (lib/gemini.ts).
   GEMINI_API_KEY: z.string().optional(),
