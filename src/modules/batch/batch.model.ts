@@ -83,7 +83,8 @@ batchSchema.virtual("soldKg").get(function () {
   return (this.totalKg ?? 0) - (this.availableKg ?? 0);
 });
 batchSchema.virtual("isSoldOut").get(function () {
-  return (this.availableKg ?? 0) <= 0;
+  // Less than one minimum order left (ADR-034); matches the public catalogue flag.
+  return (this.availableKg ?? 0) < (this.minOrderKg ?? 1);
 });
 batchSchema.set("toJSON", { virtuals: true });
 batchSchema.set("toObject", { virtuals: true });
