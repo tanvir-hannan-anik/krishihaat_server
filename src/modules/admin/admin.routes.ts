@@ -1,5 +1,4 @@
 import { Router } from "express";
-import { notImplemented } from "../../middlewares/notImplemented.js";
 import { idParam } from "../../middlewares/objectIdParam.js";
 import { validateRequest } from "../../middlewares/validateRequest.js";
 import { verifyAdmin } from "../../middlewares/verifyRole.js";
@@ -14,7 +13,7 @@ import { adminPaymentsQuery, adminUsersQuery, verifyOperatorBody } from "./admin
 const router = Router();
 router.use(verifyToken, verifyAdmin);
 
-router.get("/stats", notImplemented("Platform statistics"));
+router.get("/stats", AdminController.stats);
 router.get("/users", validateRequest({ query: adminUsersQuery }), AdminController.listUsers);
 router.patch("/users/:id/verify", validateRequest({ params: idParam, body: verifyOperatorBody }), AdminController.verifyOperator);
 router.get("/crops", validateRequest({ query: adminCropListQuery }), CropController.listAll);

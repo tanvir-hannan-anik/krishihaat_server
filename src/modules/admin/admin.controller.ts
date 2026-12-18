@@ -7,8 +7,8 @@ import { AdminService } from "./admin.service.js";
 
 export const AdminController = {
   listUsers: (async (req, res) => {
-    const users = await AdminService.listUsers((req.query as { role?: Role }).role);
-    sendResponse(res, { message: "Users retrieved", data: users });
+    const users = await AdminService.listUsers(req.query as { role?: Role; verified?: "true" | "false" });
+    sendResponse(res, { message: "Users retrieved", data: users, meta: { total: users.length } });
   }) satisfies RequestHandler,
 
   verifyOperator: (async (req, res) => {
@@ -18,11 +18,29 @@ export const AdminController = {
 
   listBatches: (async (req, res) => {
     const batches = await BatchService.listAll((req.query as { status?: BatchStatus }).status);
-    sendResponse(res, { message: "Batches retrieved", data: batches });
+    sendResponse(res, { message: "Batches retrieved", data: batches, meta: { total: batches.length } });
   }) satisfies RequestHandler,
 
   listPayments: (async (req, res) => {
-    const { payments, totalValidRevenue } = await PaymentService.listAll((req.query as { status?: TransactionStatus }).status);
-    sendResponse(res, { message: "Payments retrieved", data: payments, meta: { total: payments.length, totalValidRevenue } });
+    const [{ payments, totalValidRevenue }, totals] = await Promise.all([
+      PaymentService.listAll((req.query as { status?: TransactionStatus }).status),
+      AdminService.paymentTotals(),
+    ]);
+    sendResponse(res, {
+      message: "Payments retrieved",
+      data: payments,
+      meta: {
+        total: payments.length,
+        totalValidRevenue, // gross: every VALID payment, including money owed back
+        revenue: totals.revenue, // net: VALID payments whose order is still paid (ADR-042)
+        refundPendingAmount: totals.refundPendingAmount,
+        refundPendingOrders: totals.refundPendingOrders,
+      },
+    });
+  }) satisfies RequestHandler,
+
+  stats: (async (_req, res) => {
+    const stats = await AdminService.platformStats();
+    sendResponse(res, { message: "Platform statistics retrieved", data: stats });
   }) satisfies RequestHandler,
 };
