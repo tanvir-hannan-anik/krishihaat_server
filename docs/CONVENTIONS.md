@@ -28,6 +28,7 @@
 | 409 | `BATCH_NOT_ORDERABLE` · `INSUFFICIENT_STOCK` | ordering rules |
 | 429 | `RATE_LIMITED` · `AI_RATE_LIMITED` | our limiter / Gemini quota |
 | 502 | `PAYMENT_GATEWAY_ERROR` · `AI_UNAVAILABLE` | upstream failure |
+| 501 | `NOT_IMPLEMENTED` | route mounted with its final guards, logic not built yet (`notImplemented()`); not logged as an error |
 | 500 | `INTERNAL_ERROR` | everything else (message is generic in production) |
 
 ## Code

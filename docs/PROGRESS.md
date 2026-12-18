@@ -2,7 +2,7 @@
 
 Update at the end of every segment: what changed, commits made, what is next. The master requirement checklist lives at the workspace root (`../REQUIREMENTS-CHECKLIST.md`) and is not committed.
 
-**Meaningful commits: 13 / 12** (Segments 2–4 + startup fix, pushed 2026-12-18)
+**Meaningful commits: 22 / 12** (Segments 2–5, pushed 2026-12-18)
 
 | Segment | Date | Scope | Server outcome | Commits |
 |---|---|---|---|---|
@@ -12,6 +12,7 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 
 | 4 | 2026-12-18 | Authentication | Owner's Atlas URI verified (`db:check`: connected, 5 collections + indexes). BetterAuth 1.7.30 in Express (`lib/auth.ts`, mongo adapter on the shared client, email/password + Google, jwt plugin, 7-day sessions, rate limits in production); sign-up/update-user hooks (role sanitising, operator farmName, protected fields → 403); `verifyToken` (in-process `verifyJWT`), `verifyUser/Operator/Admin`, `requireVerifiedOperator`; `GET /api/users/me`; AUTH-SETUP.md (Google Console guide). **Verified:** 44 server auth checks + 30 client↔server e2e checks (see client PROGRESS) | see below |
 | 4 (fix) | 2026-12-18 | Startup bug | Express 5 hands `listen` errors to the callback: with the port in use, the server printed "listening" and hung. Now it prints a clear EADDRINUSE message and exits 1 | – |
+| 5 | 2026-12-18 | Role-based authorization | Every API route mounted with its final guard (crop, batch, operator, order, payment, admin, ai). Role middlewares load the caller by token subject + email match; role/isVerified only from the DB (ADR-022). `verifyVerifiedOperator` chain; `requireBatchOwner` (404/403); buyer reads scoped by token email; admin users/verify (strict body)/batches/payments; public crops + batch reads (no `operatorEmail`); not-yet-built logic → 501 `NOT_IMPLEMENTED` (ADR-025); `npm run admin:promote` (ADR-024). **Verified:** typecheck, build, 82-check authorization suite on the real app + in-memory replica set (21 protected routes × 7 bad-token kinds → 401; 21 routes × 4 roles; unverified operator; live unverify; cross-buyer; cross-operator; profile escalation; deleted account) | 9 |
 
 ## Suggested commits for Segments 2–3 (on approval)
 1. `docs: add architecture, API contract, PRD and project context`
@@ -29,8 +30,20 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 11. `feat(user): add GET /users/me profile endpoint`
 12. `docs(auth): add auth setup guide and update architecture/API docs`
 
-## Next (Segment 5)
-- Per the segment plan: crop module (admin CRUD + public list) on top of the auth guards.
+## Segment 5 commits
+14. `feat(auth): load role by token subject and harden verified-operator guard`
+15. `feat(core): add 501 placeholder handler for guarded routes not built yet`
+16. `feat(batch): add public batch reads, operator list and ownership guard`
+17. `feat(crop): add public crop reads with admin-only write routes`
+18. `feat(order): add buyer-scoped order and payment history routes`
+19. `feat(admin): add user verification and platform read routes`
+20. `feat(api): mount AI routes and every module under /api`
+21. `feat(scripts): add admin:promote script for creating admins`
+22. `docs: document authorization matrix, admin creation and ADRs 022–026`
+
+## Next (Segment 6)
+- Crop module logic (admin CRUD replaces the 501s) on top of the guards.
+- Known dev-only issue: on a brand-new database, the first BetterAuth sign-up can fail with a MongoDB `WriteConflict` ("catalog changes") while Mongoose autoIndex builds the `user` indexes. Production is unaffected (autoIndex off; run `npm run db:check` once before the first sign-up). Fix candidate: `connectDB` awaits model `init()` outside production.
 - Owner: register the Google redirect URI (AUTH-SETUP.md §2) and try Google sign-in in a browser.
 
 ## Known risks / spikes

@@ -25,6 +25,11 @@ Format: ID · date · status · decision · why. Newest last. Statuses: Proposed
 | ADR-019 | 2026-12-18 | Accepted | Protected user fields are overwritten (create) or rejected with 403 (update-user), never "stripped" | BetterAuth merges hook output into the original data, so deletes are silently ignored (verified by a failing test) |
 | ADR-020 | 2026-12-18 | Accepted | `BETTER_AUTH_URL` = the client's public origin; Google redirect URI = `<client>/api/auth/callback/google` | The browser reaches auth only through the client rewrite; callback, cookie and JWT iss/aud must match that origin |
 | ADR-021 | 2026-12-18 | Accepted | Sessions: 7-day expiry, refreshed daily; JWT: 15 min, memory-only on the client | Long-lived login that survives reloads; short-lived Bearer token limits damage if leaked |
+| ADR-022 | 2026-12-18 | Accepted | Role middlewares load the caller by token subject (`_id`) and require the stored email to match; role/isVerified come only from that record | A token for a deleted/re-created account can't act; admin changes apply immediately; the role claim can't be trusted for authorization |
+| ADR-023 | 2026-12-18 | Accepted | `GET /batches/:id/orders` and `GET /operator/stats` require a **verified** operator (owner's Segment 5 mapping); `GET /batches/mine` needs only the operator role | Owner's explicit authorization table. An unverified operator has no batches, so the dashboard shows the verification banner instead of stats |
+| ADR-024 | 2026-12-18 | Accepted | Admins are created only by `npm run admin:promote -- <email>` on an existing account (shell access to the DB) | Sign-up and Google can never yield an admin; no seeded or invented credentials |
+| ADR-025 | 2026-12-18 | Accepted | Not-yet-built endpoints are mounted with final guards and answer 501 `NOT_IMPLEMENTED`; batch ownership is a reusable `requireBatchOwner` guard (404 missing / 403 not yours) | The full authorization contract is enforceable and testable before each feature's logic exists |
+| ADR-026 | 2026-12-18 | Accepted | Public batch responses omit `operatorEmail` | Contact data isn't catalogue data; owners and admins still get it |
 
 ## Open decisions (need the owner's answer)
 - **D4** Server host: Vercel (recommended) vs Render.

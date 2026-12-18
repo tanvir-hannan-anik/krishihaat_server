@@ -58,7 +58,15 @@ Changes to origins and redirect URIs can take a few minutes to apply. `redirect_
 2. Server env on Vercel: `BETTER_AUTH_URL` and `CLIENT_URL` = `https://<client-domain>`, plus the Google keys. Client env: `API_URL` and `NEXT_PUBLIC_API_URL` = the server's URL, `NEXT_PUBLIC_APP_URL` = `https://<client-domain>`.
 3. Repeat the local test on the live client domain.
 
-## 4. Other auth environment variables (server)
+## 4. Creating the admin account
+Public registration and Google sign-in can never produce an admin (the create hook forces `user`/`operator`). To create one:
+1. Register the account normally on the site (any role).
+2. With the target database's `MONGODB_URI` in the server `.env`, run `npm run admin:promote -- <email>`.
+3. The account's next API request and next dashboard load use the admin role (roles are read from the DB). `--demote` turns it back into a buyer.
+
+No password or credential is created or stored by the script. No extra environment variables are needed for authorization: it uses `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL` (JWT keys, issuer and audience) and `MONGODB_URI` (roles).
+
+## 5. Other auth environment variables (server)
 | Variable | Notes |
 |---|---|
 | `BETTER_AUTH_SECRET` | ≥ 32 random characters (`openssl rand -base64 32`). Signs cookies and encrypts the JWT private key. Changing it logs everyone out. Use a different value in production |

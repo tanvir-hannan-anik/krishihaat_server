@@ -1,7 +1,9 @@
 # KrishiHaat Server: API Contract
 
 Base URL: `${SERVER_URL}/api`. Every JSON response uses the envelope in [CONVENTIONS.md](CONVENTIONS.md#api-responses).
-Legend: 🌐 public · 🔑 `verifyToken` · 👤 `verifyUser` · 🧑‍🌾 `verifyOperator` · ✅ `requireVerifiedOperator` · 🛡️ `verifyAdmin`
+Legend: 🌐 public · 🔑 `verifyToken` · 👤 `verifyUser` · 🧑‍🌾 `verifyOperator` · ✅ `requireVerifiedOperator` · 🛡️ `verifyAdmin` · 🔒 owner check (`requireBatchOwner`: missing → 404, not yours → 403)
+
+**Status (Segment 5, authorization):** every route below is mounted with its final guards. Rows marked ⏳ answer **501 `NOT_IMPLEMENTED`** after the guards pass; their logic arrives in its feature segment. Guard failures: no/invalid token → 401 `UNAUTHORIZED`, wrong role or not the owner → 403 `FORBIDDEN`, unverified operator → 403 `OPERATOR_NOT_VERIFIED`.
 Rows marked **(spec)** are named in the assignment's middleware table and must keep their exact path and guards.
 
 ## Health
@@ -33,30 +35,30 @@ The client calls these through its own origin (Next rewrite). They are not wrapp
 |---|---|---|---|
 | GET | `/crops` | 🌐 **(spec)** | `?active=true` for the operator dropdown; `?category=` |
 | GET | `/crops/:id` | 🌐 | |
-| POST | `/crops` | 🔑🛡️ **(spec)** | Unique name → 409 `DUPLICATE` |
-| PATCH | `/crops/:id` | 🔑🛡️ **(spec)** | Also used for activate/deactivate (`{ isActive }`) |
-| DELETE | `/crops/:id` | 🔑🛡️ **(spec)** | 409 `CROP_IN_USE` if any batch references it |
+| POST | `/crops` | 🔑🛡️ **(spec)** ⏳ | Unique name → 409 `DUPLICATE` |
+| PATCH | `/crops/:id` | 🔑🛡️ **(spec)** ⏳ | Also used for activate/deactivate (`{ isActive }`) |
+| DELETE | `/crops/:id` | 🔑🛡️ **(spec)** ⏳ | 409 `CROP_IN_USE` if any batch references it |
 
 ## Batches (`modules/batch`)
 | Method | Path | Guard | Notes |
 |---|---|---|---|
-| GET | `/batches` | 🌐 **(spec)** | Only `status: "open"`. Query: `search`, `category`, `district`, `sort` = `price-asc` \| `price-desc` \| `harvest-asc` \| `newest` (default), `available=true` (availableKg > 0, used by Home), `page` (default 1), `limit` (default 9, max 24). → `data: Batch[]`, `meta: { page, limit, total, totalPages }` |
-| GET | `/batches/:id` | 🌐 **(spec)** | Any status (details page shows the state). 404 if missing |
-| GET | `/batches/mine` | 🔑🧑‍🌾 | The operator's batches + `soldKg`; `?status=` |
-| POST | `/batches` | 🔑🧑‍🌾✅ **(spec)** | Active crop only; harvestDate in the future; `availableKg = totalKg`; operator fields come from the DB user |
-| PATCH | `/batches/:id` | 🔑🧑‍🌾✅ **(spec)** | Owner only, `open` only; `totalKg ≥ soldKg`; availableKg is recomputed |
-| DELETE | `/batches/:id` | 🔑🧑‍🌾✅ **(spec)** | Owner; 409 `BATCH_HAS_ORDERS` if any confirmed/dispatched/delivered order exists |
-| PATCH | `/batches/:id/status` | 🔑🧑‍🌾✅ **(spec)** | `{ status: "dispatched" \| "delivered" \| "cancelled" }`; state machine + order cascade |
-| GET | `/batches/:id/orders` | 🔑🧑‍🌾 **(spec)** | Owner only; `data: { summary: { totalOrders, kgSold, kgLeft, revenue }, orders: Order[] }` |
-| GET | `/operator/stats` | 🔑🧑‍🌾 **(spec)** | Aggregation: totalBatches, openBatches, totalKgSold, totalRevenue |
+| GET | `/batches` | 🌐 **(spec)** | Only `status: "open"`. `operatorEmail` is never returned publicly. (Segment 5 serves `page`/`limit` only; search/filter/sort arrive with the listing segment.) Query: `search`, `category`, `district`, `sort` = `price-asc` \| `price-desc` \| `harvest-asc` \| `newest` (default), `available=true` (availableKg > 0, used by Home), `page` (default 1), `limit` (default 9, max 24). → `data: Batch[]`, `meta: { page, limit, total, totalPages }` |
+| GET | `/batches/:id` | 🌐 **(spec)** | Any status (details page shows the state). 404 if missing; malformed id → 400. No `operatorEmail` |
+| GET | `/batches/mine` | 🔑🧑‍🌾 (verification not required) | The operator's batches + `soldKg`; `?status=` |
+| POST | `/batches` | 🔑🧑‍🌾✅ **(spec)** ⏳ | Active crop only; harvestDate in the future; `availableKg = totalKg`; operator fields come from the DB user |
+| PATCH | `/batches/:id` | 🔑🧑‍🌾✅🔒 **(spec)** ⏳ | Owner only, `open` only; `totalKg ≥ soldKg`; availableKg is recomputed |
+| DELETE | `/batches/:id` | 🔑🧑‍🌾✅🔒 **(spec)** ⏳ | Owner; 409 `BATCH_HAS_ORDERS` if any confirmed/dispatched/delivered order exists |
+| PATCH | `/batches/:id/status` | 🔑🧑‍🌾✅🔒 **(spec)** ⏳ | `{ status: "dispatched" \| "delivered" \| "cancelled" }`; state machine + order cascade |
+| GET | `/batches/:id/orders` | 🔑🧑‍🌾✅🔒 **(spec)** | Owner only; `data: { summary: { totalOrders, kgSold, kgLeft, revenue }, orders: Order[] }` |
+| GET | `/operator/stats` | 🔑🧑‍🌾✅ **(spec)** ⏳ | Aggregation: totalBatches, openBatches, totalKgSold, totalRevenue |
 
 ## Orders (`modules/order`)
 | Method | Path | Guard | Notes |
 |---|---|---|---|
-| POST | `/orders` | 🔑👤 **(spec)** | Body: `batchId, quantityKg, buyerPhone, deliveryDistrict, deliveryAddress`. Never accepts amounts. → `{ orderId, tranId, gatewayUrl }` |
+| POST | `/orders` | 🔑👤 **(spec)** ⏳ | Body: `batchId, quantityKg, buyerPhone, deliveryDistrict, deliveryAddress`. Never accepts amounts. → `{ orderId, tranId, gatewayUrl }` |
 | GET | `/orders/my` | 🔑👤 **(spec)** | `?status=` |
-| GET | `/orders/my/stats` | 🔑👤 | totalOrders, activeOrders, totalKg, totalSpent |
-| GET | `/orders/by-tran/:tranId` | 🔑👤 | Owner only; used by the /payment/* pages |
+| GET | `/orders/my/stats` | 🔑👤 | (not mounted yet) totalOrders, activeOrders, totalKg, totalSpent |
+| GET | `/orders/by-tran/:tranId` | 🔑👤 | Owner only (another buyer's tranId → 404, same as missing); used by the /payment/* pages |
 | POST | `/orders/:id/retry-payment` | 🔑👤 | **Pending decision A1**: new tranId for a `failed` order whose batch is still orderable |
 
 ## Payments (`modules/payment`)
@@ -70,15 +72,15 @@ The client calls these through its own origin (Next rewrite). They are not wrapp
 ## Admin (`modules/admin`)
 | Method | Path | Guard | Notes |
 |---|---|---|---|
-| GET | `/admin/stats` | 🔑🛡️ **(spec)** | totalUsers, totalOperators, pendingOperators, totalBatches, totalRevenue, chart series |
+| GET | `/admin/stats` | 🔑🛡️ **(spec)** ⏳ | totalUsers, totalOperators, pendingOperators, totalBatches, totalRevenue, chart series |
 | GET | `/admin/users` | 🔑🛡️ **(spec)** | `?role=` |
-| PATCH | `/admin/users/:id/verify` | 🔑🛡️ **(spec)** | `{ isVerified: boolean }`; operators only |
+| PATCH | `/admin/users/:id/verify` | 🔑🛡️ **(spec)** | Strict body `{ isVerified: boolean }` (any other field → 400); non-operator target → 400; unknown id → 404. Never changes `role` |
 | GET | `/admin/batches` | 🔑🛡️ **(spec)** | `?status=`; includes soldKg |
 | GET | `/admin/payments` | 🔑🛡️ **(spec)** | `?status=`; `meta.totalValidRevenue` |
 
 ## AI (`modules/ai`)
 | Method | Path | Guard | Notes |
 |---|---|---|---|
-| POST | `/ai/chat` | 🔑👤 **(spec: buyer features)** | Moyna harvest assistant; prompt includes open batches + active crops. 429 `AI_RATE_LIMITED` |
-| POST | `/ai/batch-description` | 🔑🧑‍🌾✅ | Operator description writer (optional 2nd AI feature) |
+| POST | `/ai/chat` | 🔑👤 **(spec: buyer features)** ⏳ | Moyna harvest assistant; prompt includes open batches + active crops. 429 `AI_RATE_LIMITED` |
+| POST | `/ai/batch-description` | 🔑🧑‍🌾✅ ⏳ | Operator description writer (optional 2nd AI feature) |
 | GET | `/ai/storage-tips/:batchId` | 🌐 or 🔑 | Optional; decided with D8 |
