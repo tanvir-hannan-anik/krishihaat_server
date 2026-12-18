@@ -24,6 +24,7 @@ export type ErrorCode =
   | "PAYMENT_GATEWAY_ERROR"
   | "AI_UNAVAILABLE"
   | "SERVICE_UNAVAILABLE"
+  | "NOT_IMPLEMENTED"
   | "INTERNAL_ERROR";
 
 /** Expected, client-safe error. Anything else is reported as a generic 500. */

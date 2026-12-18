@@ -108,7 +108,9 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   const { status, body } = normalise(err);
 
   // Details go to the server log only, never to the client.
-  if (status === 503) {
+  if (status === 501) {
+    // Intentional "not built yet" placeholder (see middlewares/notImplemented.ts): not a server fault.
+  } else if (status === 503) {
     console.warn(`[error] ${req.method} ${req.originalUrl} → 503 ${(err as Error).name}`);
   } else if (status >= 500) {
     console.error(`[error] ${req.method} ${req.originalUrl} →`, err);
