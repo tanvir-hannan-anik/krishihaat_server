@@ -36,6 +36,9 @@ export type TransactionStatus = (typeof TRANSACTION_STATUS)[number];
 
 export const CURRENCY = "BDT" as const;
 
+/** SSLCommerz accepts total_amount from 10.00 to 500000.00 BDT per transaction. */
+export const GATEWAY_AMOUNT_LIMITS = { min: 10, max: 500_000 } as const;
+
 /** Order statuses that mean "the buyer has paid and still holds kg in this batch". */
 export const COMMITTED_ORDER_STATUSES = [
   "confirmed",

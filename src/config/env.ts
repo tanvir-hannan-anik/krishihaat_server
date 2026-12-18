@@ -33,7 +33,8 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
 
-  // Segment 11 (SSLCommerz)
+  // SSLCommerz (sandbox unless SSLCOMMERZ_IS_LIVE=true). Optional: without both values the API still
+  // starts, and POST /api/orders answers 503 PAYMENT_NOT_CONFIGURED. See docs/PAYMENTS.md.
   SSLCOMMERZ_STORE_ID: z.string().optional(),
   SSLCOMMERZ_STORE_PASSWORD: z.string().optional(),
   SSLCOMMERZ_IS_LIVE: z
@@ -46,7 +47,14 @@ const envSchema = z.object({
   GEMINI_MODEL: z.string().optional(),
 });
 
-const parsed = envSchema.safeParse(process.env);
+const parsed = envSchema
+  .superRefine((e, ctx) => {
+    // Payment callbacks are built from SERVER_URL; a production server must use its public HTTPS URL.
+    if (e.NODE_ENV === "production" && !/^https:\/\//.test(e.SERVER_URL)) {
+      ctx.addIssue({ code: "custom", path: ["SERVER_URL"], message: "must be the deployed https:// URL of this server in production" });
+    }
+  })
+  .safeParse(process.env);
 
 if (!parsed.success) {
   // Print variable NAMES and reasons only, never values.
