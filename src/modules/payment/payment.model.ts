@@ -22,6 +22,15 @@ const paymentSchema = new Schema(
     currency: { type: String, enum: [CURRENCY], default: CURRENCY },
     status: { type: String, enum: TRANSACTION_STATUS, required: true },
     cardType: { type: String, trim: true, default: "" },
+    // What SSLCommerz reported (from the Validation API for VALID; from the callback/query otherwise).
+    bankTranId: { type: String, trim: true, default: "" },
+    cardIssuer: { type: String, trim: true, default: "" },
+    /** SSLCommerz's own status word: VALID, VALIDATED, FAILED, CANCELLED, EXPIRED, INVALID_TRANSACTION… */
+    gatewayStatus: { type: String, trim: true, default: "" },
+    gatewayTranDate: { type: String, trim: true, default: "" },
+    riskLevel: { type: String, trim: true, default: "" },
+    /** Why a FAILED / CANCELLED record was written (gateway error text or our validation reason). */
+    reason: { type: String, trim: true, maxlength: 300, default: "" },
     // Copied for history and analytics.
     buyerEmail: { type: String, required: true, lowercase: true, trim: true },
     operatorEmail: { type: String, required: true, lowercase: true, trim: true },
