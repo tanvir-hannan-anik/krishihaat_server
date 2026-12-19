@@ -24,3 +24,9 @@ export const aiRateLimits = [
   limiter(60_000, AI_RATE_LIMITS.perMinute, `You can ask the assistant up to ${AI_RATE_LIMITS.perMinute} questions a minute. Please wait a moment.`),
   limiter(24 * 60 * 60_000, AI_RATE_LIMITS.perDay, `You have reached today's limit of ${AI_RATE_LIMITS.perDay} assistant questions. Please come back tomorrow.`),
 ];
+
+/** Writing help and advice (operators, admins): the same budget per account, with its own wording. */
+export const writerRateLimits = [
+  limiter(60_000, AI_RATE_LIMITS.perMinute, "Moyna needs a short break. Please try again in a minute."),
+  limiter(24 * 60 * 60_000, AI_RATE_LIMITS.perDay, "You have reached today's limit for Moyna's help. Please come back tomorrow."),
+];
