@@ -45,7 +45,30 @@ const SORTS: Record<BatchSort, Record<string, 1 | -1>> = {
 /** Values written through an aggregation-pipeline update must be literals, never "$field" paths. */
 const literal = (value: unknown) => ({ $literal: value });
 
+/** Fewer batches than this is not a comparison. */
+const PRICE_HINT_MIN_BATCHES = 3;
+const PRICE_HINT_WINDOW_MS = 365 * 86_400_000;
+
 export const BatchService = {
+  /**
+   * What batches of the same crop were listed for in the last year (cancelled ones excluded): the middle
+   * half of the prices. Plain statistics, no AI; `enough: false` when there are too few batches to compare.
+   */
+  async priceHint(cropId: string, excludeBatchId?: string) {
+    const rows = await Batch.find({
+      cropId,
+      status: { $ne: "cancelled" },
+      createdAt: { $gte: new Date(Date.now() - PRICE_HINT_WINDOW_MS) },
+      ...(excludeBatchId ? { _id: { $ne: excludeBatchId } } : {}),
+    })
+      .select("pricePerKg")
+      .sort({ pricePerKg: 1 })
+      .lean();
+    if (rows.length < PRICE_HINT_MIN_BATCHES) return { enough: false as const, batches: rows.length };
+    const at = (q: number) => rows[Math.round((rows.length - 1) * q)]!.pricePerKg;
+    return { enough: true as const, batches: rows.length, low: at(0.25), median: at(0.5), high: at(0.75) };
+  },
+
   /**
    * Public catalogue (Challenges 1 + 3): open batches only, with search, filters, sort and paging done in
    * MongoDB. Every filter value is whitelisted or regex-escaped by the validator, and the sort spec comes

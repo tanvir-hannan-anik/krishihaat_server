@@ -73,7 +73,7 @@ const harvestDay = z
 const editableFields = {
   title: z.string().trim().min(5, "Title must be at least 5 characters").max(120),
   description: z.string().trim().min(10, "Description must be at least 10 characters").max(2000),
-  image: z.url({ protocol: /^https?$/, error: "Enter a valid image URL (http or https)" }).max(500),
+  image: z.url({ protocol: /^https?$/, error: "Enter a valid image URL (http or https)" }).max(2048, "This link is too long. Upload the photo instead."),
   district: z.enum(DISTRICTS, { error: "Pick one of the 64 districts" }),
   harvestDate: harvestDay,
   totalKg: wholeKg("Total kg"),
@@ -102,3 +102,6 @@ export const updateBatchBody = z
 
 export type CreateBatchInput = z.infer<typeof createBatchBody>;
 export type UpdateBatchInput = z.infer<typeof updateBatchBody>;
+
+/** GET /operator/price-hint: prices of similar batches; the batch being edited is left out. */
+export const priceHintQuery = z.object({ cropId: objectId("crop id"), excludeBatchId: objectId("batch id").optional() });

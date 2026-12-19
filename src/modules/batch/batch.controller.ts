@@ -5,6 +5,11 @@ import { BatchService } from "./batch.service.js";
 import type { PublicBatchListQuery } from "./batch.validation.js";
 
 export const BatchController = {
+  priceHint: (async (req, res) => {
+    const { cropId, excludeBatchId } = req.query as { cropId: string; excludeBatchId?: string };
+    sendResponse(res, { message: "Price comparison", data: await BatchService.priceHint(cropId, excludeBatchId) });
+  }) satisfies RequestHandler,
+
   listPublic: (async (req, res) => {
     const result = await BatchService.listPublic(req.query as unknown as PublicBatchListQuery);
     const message =

@@ -3,7 +3,7 @@ import { CROP_CATEGORIES } from "../../constants/enums.js";
 
 const httpUrl = z
   .url({ protocol: /^https?$/, error: "Enter a valid image URL (http or https)" })
-  .max(500);
+  .max(2048, "This link is too long. Upload the photo instead.");
 
 const cropFields = {
   name: z.string().trim().min(2, "Crop name must be at least 2 characters").max(80),
