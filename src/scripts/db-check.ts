@@ -1,7 +1,7 @@
 /**
  * npm run db:check
  * Connects with the configured MONGODB_URI and:
- *  1. builds any missing indexes for the 5 application models. It uses createIndexes(),
+ *  1. builds any missing indexes for the application models. It uses createIndexes(),
  *     which never drops indexes, so the email index BetterAuth owns on `user` is safe.
  *     (syncIndexes() would drop indexes not declared in our schemas; never use it here.)
  *  2. prints each collection's document count and index names.

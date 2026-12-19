@@ -7,6 +7,7 @@ import { OperatorRoutes } from "../modules/batch/operator.routes.js";
 import { CropRoutes } from "../modules/crop/crop.routes.js";
 import { OrderRoutes } from "../modules/order/order.routes.js";
 import { PaymentRoutes } from "../modules/payment/payment.routes.js";
+import { PhotoRoutes } from "../modules/photo/photo.routes.js";
 import { UserRoutes } from "../modules/user/user.routes.js";
 
 /**
@@ -26,5 +27,6 @@ router.use("/orders", OrderRoutes);
 router.use("/payments", PaymentRoutes);
 router.use("/admin", AdminRoutes);
 router.use("/ai", AiRoutes);
+router.use("/photos", PhotoRoutes);
 
 export default router;
