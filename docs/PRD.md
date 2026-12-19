@@ -21,7 +21,7 @@ KrishiHaat lets verified farmer groups (**Operators**) sell an upcoming harvest 
 6. Validated payment → order `confirmed/paid`, VALID payment record, `availableKg -= qty` (atomic). Fail/cancel → order `failed` + FAILED/CANCELLED record.
 7. Operator: open→dispatched→delivered (orders follow), or open→cancelled (confirmed orders → cancelled + refund_pending).
 
-## 4. Data (exactly 5 app collections)
+## 4. Data (the 5 spec collections; uploaded photos are kept in a sixth, ADR-055)
 **users** (BetterAuth `user`): name, email, image, role(`user|operator|admin`, default user), phone, district (64), address, farmName, isVerified (default false), createdAt.
 **crops**: name (unique), category (`Fruit|Vegetable|Rice & Grain|Fish|Honey & Dairy|Spice`), image, season, description, isActive (default true), createdAt.
 **batches**: cropId, cropName, category, title, description, image, district, harvestDate, totalKg, availableKg, pricePerKg, minOrderKg, deliveryCharge, status (`open|dispatched|delivered|cancelled`), operatorName, operatorEmail, farmName, createdAt.

@@ -195,7 +195,7 @@ See [API.md](API.md). Public: `GET /api/batches`, `GET /api/batches/:id`, `GET /
 
 ## 6. Data architecture
 
-One database, **5 application collections**:
+One database, **6 application collections**:
 
 | Collection | Module | Key indexes |
 |---|---|---|
@@ -204,6 +204,7 @@ One database, **5 application collections**:
 | `batches` | batch | `{status, createdAt}`, `{status, category, district}`, `{operatorEmail, createdAt}`, `cropId` |
 | `orders` | order | `tranId` unique, `{buyerEmail, createdAt}`, `{batchId, status}`, `operatorEmail` |
 | `payments` | payment | `{tranId}`, **partial unique `{tranId}` where `status: "VALID"`** (idempotency), `buyerEmail`, `{operatorEmail, status}` |
+| `photos` (uploaded images, ADR-055) | photo | `ownerId` |
 
 BetterAuth-managed collections (not counted): `session`, `account`, `verification`, `jwks`.
 

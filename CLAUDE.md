@@ -20,7 +20,7 @@ The Express API for **KrishiHaat**, a farm-to-home harvest pre-order platform (P
 
 ## Hard rules
 - Feature modules in `src/modules/<name>/` with `*.routes.ts → *.controller.ts → *.service.ts → *.model.ts`. Only services touch models.
-- Exactly 5 app collections: `user` (BetterAuth), `crops`, `batches`, `orders`, `payments`. No new collections without an ADR.
+- The 5 spec collections `user` (BetterAuth), `crops`, `batches`, `orders`, `payments`, plus `photos` (ADR-055). No new collections without an ADR.
 - Never trust the client for amounts, emails, roles or status. Scope by `req.user.email`.
 - `availableKg` only changes through the atomic conditional update in the payment settlement.
 - Secrets only from `src/config/env.ts` (zod-validated). Never commit `.env`. Never invent credentials.

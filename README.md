@@ -128,11 +128,14 @@ Base URL `${SERVER_URL}/api`. Every response uses one envelope: `{ success: true
 | Payments | `GET /payments/my` · `GET /payments/stripe/{success,cancel}?tranId=` · `POST /payments/stripe/webhook` | buyer · Stripe |
 | Admin | `GET /admin/stats`, `GET /admin/users`, `PATCH /admin/users/:id/verify`, `GET /admin/batches`, `GET /admin/payments` | admin |
 | AI | `POST /ai/assistant` | buyer |
+| AI | `POST /ai/batch-description` · `POST /ai/operator-advice` | verified operator |
+| AI | `POST /ai/crop-description` | admin |
+| Photos | `POST /photos` · `GET /photos/:id` | logged in · public |
 
 Example: `GET /api/batches?search=mango&category=Fruit&district=Rajshahi&sort=price-asc&page=1&limit=9` → `{ batches, total, page, totalPages, … }`.
 
 ## 🗄️ Data model
-Five application collections (details, indexes and the rule map: [docs/DATABASE.md](docs/DATABASE.md)):
+Six application collections (details, indexes and the rule map: [docs/DATABASE.md](docs/DATABASE.md)):
 
 | Collection | Holds | References |
 |---|---|---|
@@ -141,6 +144,7 @@ Five application collections (details, indexes and the rule map: [docs/DATABASE.
 | `batches` | One upcoming harvest: crop, title, district, harvest date, `totalKg`/`availableKg`, price, minimum order, delivery charge, status, operator | `cropId` → crops · `operatorEmail` → user |
 | `orders` | A buyer's pre-order: batch snapshot, buyer and delivery details, kg, server-computed total, status, paymentStatus, `tranId` | `batchId` → batches · `buyerEmail` → user |
 | `payments` | Every payment attempt (Stripe or SSLCommerz): VALID / FAILED / CANCELLED, amount, valId, card and bank details | `orderId` → orders · `batchId` → batches |
+| `photos` | Uploaded batch, crop and profile photos. Other collections keep only the photo's URL | `ownerId` → user |
 
 BetterAuth also keeps its own `session`, `account`, `verification` and `jwks` collections.
 
@@ -168,6 +172,8 @@ Setup (section 6 covers Stripe), the trust model and all states: [docs/PAYMENTS.
 - **No invented batches:** the model may point at a batch only with a short reference (`[#3]`); the server replaces it with the real database record (returned as `batches[]` cards) and drops anything it did not issue.
 - **Privacy:** nothing about the buyer is sent; e-mails and phone numbers typed into a question are removed first.
 - **Limits and failures:** 6 questions a minute and 50 a day per buyer; Gemini busy or out of quota → automatic fallback to another Gemini model, then a friendly 429 / 503. The key stays in the server's `.env`.
+
+**For operators and admins:** Moyna also drafts or improves batch titles and descriptions (English or Bangla), writes crop descriptions, and gives an operator up to three suggestions from their own open batches. The person reviews every text before saving it.
 
 Design: [docs/ARCHITECTURE.md §9a](docs/ARCHITECTURE.md).
 

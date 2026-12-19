@@ -90,10 +90,22 @@ The client calls these through its own origin (Next rewrite). They are not wrapp
 | GET | `/admin/batches` | 🔑🛡️ **(spec)** | Read-only. Every batch with operator, crop, harvest, stock and status fields + `soldKg`, `isSoldOut`, `isOrderable`; `?status=` (unknown → 400); `meta.total` |
 | GET | `/admin/payments` | 🔑🛡️ **(spec)** | `?status=`. `meta: { total, totalValidRevenue (every VALID payment, gross), revenue (net, ADR-042), refundPendingAmount, refundPendingOrders }` |
 
+## Photos (`modules/photo`)
+| Method | Path | Guard | Notes |
+|---|---|---|---|
+| POST | `/photos` | 🔑 | The body is the file itself (`Content-Type: image/jpeg`, `image/png` or `image/webp`, ≤ 2 MB) → **201** `{ url }`. Not an image → 400, too large → 413, more than 30 per hour or 200 per account → 429 |
+| GET | `/photos/:id` | 🌐 | The image, cached forever |
+
+`GET /operator/price-hint?cropId=&excludeBatchId=` (🔑🧑‍🌾✅): `{ enough: false, batches }`, or `{ enough: true, batches, low, median, high }` (middle half of the prices of this crop in the last year).
+
 ## AI (`modules/ai`)
+Writing help and advice share the assistant's limits: 6 per minute and 50 per day per account.
+
 | Method | Path | Guard | Notes |
 |---|---|---|---|
 | POST | `/ai/assistant` | 🔑👤 **(spec: buyer features)** | Harvest Assistant "Moyna" (Gemini). Strict body `{ message: string (2–500), history?: [{ role: "user" \| "model", text (≤ 1500) }] (≤ 8) }`; anything else → 400. Limits per buyer: 6/min, 50/day → 429 `AI_RATE_LIMITED` (invalid requests do not count). The server sends Gemini a fresh snapshot of active crops and orderable batches (no buyer data; typed e-mails / phones redacted). → `data: { reply, batches: [{ _id, title, cropName, category, district, harvestDate, availableKg, pricePerKg, minOrderKg, deliveryCharge, farmName, image }], model, availableBatches, generatedAt }`: `batches` are the batches the answer recommends, taken from the database (never from the model's text). Gemini quota → 429 `AI_RATE_LIMITED`; Gemini down / no key → 503 `AI_UNAVAILABLE`; unsafe question → 200 polite refusal. See ARCHITECTURE §9a |
 | POST | `/ai/chat` | 🔑👤 | Earlier name of `/ai/assistant`; same handler and guards |
-| POST | `/ai/batch-description` | 🔑🧑‍🌾✅ ⏳ | Operator description writer (optional 2nd AI feature) |
+| POST | `/ai/batch-description` | 🔑🧑‍🌾✅ | Draft or improve a listing. Strict body `{ cropId, district?, harvestDate?, title?, description?, notes? (≤ 500), language?: "en" \| "bn" }` → `{ title, description }`. Nothing is saved |
+| POST | `/ai/operator-advice` | 🔑🧑‍🌾✅ | Body `{ language? }` → `{ tips: [{ title, detail, batch: { _id, title } }] (≤ 3), generatedAt }`, from the caller's own open batches |
+| POST | `/ai/crop-description` | 🔑🛡️ | Body `{ name, category, season?, description?, language? }` → `{ description }`. Nothing is saved |
 | GET | `/ai/storage-tips/:batchId` | 🌐 or 🔑 | Optional; decided with D8 |

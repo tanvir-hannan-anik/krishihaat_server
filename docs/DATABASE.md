@@ -1,7 +1,7 @@
 # KrishiHaat Server: Database
 
 MongoDB (Atlas in production), one database (`DB_NAME`, default `krishihaat`), accessed through Mongoose 9.
-**Five application collections**, plus the ones BetterAuth manages itself.
+**Six application collections** (the assignment's five plus `photos`, ADR-055), plus the ones BetterAuth manages itself.
 
 | # | Collection | Model (file) | Written by |
 |---|---|---|---|
@@ -10,7 +10,8 @@ MongoDB (Atlas in production), one database (`DB_NAME`, default `krishihaat`), a
 | 3 | `batches` | `Batch` (`modules/batch/batch.model.ts`) | Verified operator (owner) |
 | 4 | `orders` | `Order` (`modules/order/order.model.ts`) | Buyer (create); payment flow and batch status cascade |
 | 5 | `payments` | `Payment` (`modules/payment/payment.model.ts`) | SSLCommerz callback flow |
-| – | `session`, `account`, `verification`, `jwks` | none (BetterAuth) | BetterAuth. **Not counted** in the 5 |
+| 6 | `photos` | `Photo` (`modules/photo/photo.model.ts`) | Any logged-in account (upload). Holds `data`, `contentType`, `size`, `ownerId`; index `ownerId` |
+| – | `session`, `account`, `verification`, `jwks` | none (BetterAuth) | BetterAuth. **Not counted** above |
 
 ## Relationships
 ```
