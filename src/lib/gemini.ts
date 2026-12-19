@@ -42,6 +42,8 @@ export type GenerateInput = {
   temperature?: number;
   /** Gemini 3 thinking level. "low" keeps answers fast; dropped automatically if the model rejects it. */
   thinkingLevel?: "low" | "high";
+  /** Ask for a JSON answer in this shape (Gemini Schema object). The caller still validates the text. */
+  responseSchema?: Record<string, unknown>;
 };
 export type GenerateResult = { text: string; model: string; finishReason: string };
 
@@ -107,6 +109,7 @@ async function request(input: GenerateInput, model: string, timeoutMs: number): 
         generationConfig: {
           temperature: input.temperature ?? 0.4,
           maxOutputTokens: input.maxOutputTokens ?? 1024,
+          ...(input.responseSchema ? { responseMimeType: "application/json", responseSchema: input.responseSchema } : {}),
           ...(input.thinkingLevel ? { thinkingConfig: { thinkingLevel: input.thinkingLevel } } : {}),
         },
       }),
