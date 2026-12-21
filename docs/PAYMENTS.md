@@ -33,6 +33,12 @@ The API starts without SSLCommerz credentials. Until they are set, `POST /api/or
 No URL has to be registered in the SSLCommerz panel: success / fail / cancel URLs are sent with every session.
 IPN is sent automatically when `SERVER_URL` is https (SSLCommerz cannot reach `localhost`).
 
+### Known limitation: the sandbox is not reachable from Vercel
+On 2026-12-21 `sandbox.sslcommerz.com:443` timed out from all 25 test locations outside Bangladesh (US, Singapore and India
+included), while it worked from Bangladesh and the live host `securepay.sslcommerz.com` answered from 22 of 25. On Vercel, `POST /api/orders`
+therefore answers 502 `PAYMENT_GATEWAY_ERROR` (log: `SSLCommerz could not connect`). The deployed API uses
+`PAYMENT_PROVIDER=stripe`; SSLCommerz sandbox runs locally with `PAYMENT_PROVIDER=sslcommerz` (ADR-057).
+
 ### Testing a sandbox transaction
 1. Log in as a buyer, place an order (`POST /api/orders`, or the client checkout once it exists), open `gatewayUrl`.
 2. Pay with an SSLCommerz test card (from their docs): VISA `4111111111111111`, Mastercard `5111111111111111`,

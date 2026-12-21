@@ -96,7 +96,7 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 
 ## SSLCommerz sandbox: verified 2026-12-21 and selected locally (`PAYMENT_PROVIDER=sslcommerz`)
 - Owner's sandbox credentials work. Full run on an isolated server + in-memory DB: paid → `confirmed`/`paid`, stock 100 → 90 kg, `VALID` record; cancelled and failed → order `failed`, `CANCELLED` / `FAILED` record, stock unchanged.
-- Owner chose SSLCommerz for new orders (2026-12-21, local `.env`); set the same variables on the host. IPN is untested (needs a public https `SERVER_URL`).
+- Owner chose SSLCommerz for new orders locally (2026-12-21); the deployed API uses Stripe because the sandbox is unreachable from Vercel (ADR-057). IPN is untested (needs a public https `SERVER_URL`).
 
 ## Owner action after deploying Segment 7
 - Against the production URI: `npm run db:check` (builds the 7 new batch indexes), check that it lists the 4 old ones as stale, then `npm run db:check -- --drop-stale`.
