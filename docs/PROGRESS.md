@@ -94,8 +94,9 @@ Update at the end of every segment: what changed, commits made, what is next. Th
 ## Owner action: Stripe test key (needed to finish the payment test)
 - PAYMENTS.md §6.1: put `STRIPE_SECRET_KEY=sk_test_…` in `.env` (Dashboard → Developers → API keys, test mode), restart, pay once with `4242 4242 4242 4242`. Optional locally / required in production: `STRIPE_WEBHOOK_SECRET` (§6.1 step 5).
 
-## Owner action: SSLCommerz sandbox (pending, site unreachable on 2026-12-18; Stripe used meanwhile, ADR-052)
-- Follow docs/PAYMENTS.md §1: register a sandbox store, put `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` in `.env`, restart, pay once with a test card (§1 "Testing a sandbox transaction").
+## SSLCommerz sandbox: verified 2026-12-21 and selected locally (`PAYMENT_PROVIDER=sslcommerz`)
+- Owner's sandbox credentials work. Full run on an isolated server + in-memory DB: paid → `confirmed`/`paid`, stock 100 → 90 kg, `VALID` record; cancelled and failed → order `failed`, `CANCELLED` / `FAILED` record, stock unchanged.
+- Owner chose SSLCommerz for new orders (2026-12-21, local `.env`); set the same variables on the host. IPN is untested (needs a public https `SERVER_URL`).
 
 ## Owner action after deploying Segment 7
 - Against the production URI: `npm run db:check` (builds the 7 new batch indexes), check that it lists the 4 old ones as stale, then `npm run db:check -- --drop-stale`.
